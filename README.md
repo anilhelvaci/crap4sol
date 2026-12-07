@@ -76,6 +76,13 @@ crap4sol --help
   instead (the pre-#8 behavior), e.g. when tests read artifacts by a literal `out/` path.
   **`forge clean` wipes the module's configured artifacts directory (default `out/`) and clears
   forge's build cache in its cache directory (default `cache/`, `solidity-files-cache.json`).**
+  Reports are identical in both modes.
+- **OpenZeppelin upgrades plugin**: crap4sol assumes tests don't call the validating
+  `Upgrades.*` functions (`openzeppelin-foundry-upgrades`). Those read artifacts from
+  `vm.projectRoot()/<FOUNDRY_OUT>` and need a clean `out/`, so they fail in the default mode.
+  Deploy proxies in tests with `UnsafeUpgrades` and an implementation you create yourself, as OZ
+  recommends for `forge coverage`, and keep validation in deploy scripts or a separate test
+  outside the measured profile. Otherwise, pass `--clean`.
 - An empty selection prints `No Solidity files to analyze.` and exits `0`.
 - `--coverage branch` is not implemented yet: it prints `Branch coverage not implemented yet.`
   to stderr and exits `1`.

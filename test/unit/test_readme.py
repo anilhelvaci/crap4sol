@@ -148,3 +148,12 @@ def test_readme_exit_one_mentions_base_without_changed(text):
 def test_readme_exit_three_mentions_bad_base(text):
     rows = [l for l in _section(text, "## Exit codes").splitlines() if l.startswith("| 3 ")]
     assert "--base" in rows[0]
+
+
+def test_readme_documents_oz_upgrades_assumption(text):
+    # issue #8 follow-up: validating Upgrades.* reads out/ directly; UnsafeUpgrades or --clean
+    section = _section(text, "## Usage")
+    assert "UnsafeUpgrades" in section
+    line = next(l for l in section.splitlines() if "OpenZeppelin upgrades plugin" in l)
+    assert line.startswith("- ")
+    assert "--clean" in section.split("OpenZeppelin upgrades plugin", 1)[1].split("\n- ", 1)[0]
