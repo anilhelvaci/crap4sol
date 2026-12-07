@@ -4,6 +4,8 @@ import argparse
 import os
 import sys
 from collections.abc import Callable as Fn
+from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
@@ -48,6 +50,10 @@ def _parser() -> _Parser:
                    help="coverage measure (default: line)")
     p.add_argument("--changed", action="store_true",
                    help="analyze changed .sol files under src/ (git status)")
+    p.add_argument("--base", metavar="REV",
+                   help="with --changed, also files added/modified in REV...HEAD")
+    p.add_argument("--clean", action="store_true",
+                   help="run forge clean, then build in the project's own out/ and cache/")
     p.add_argument("paths", nargs="*", metavar="path",
                    help="file to analyze, or directory whose src/ is scanned")
     return p
@@ -55,7 +61,7 @@ def _parser() -> _Parser:
 
 def _select(root: Path, args: argparse.Namespace) -> list[Path]:
     if args.changed:
-        return selection.select_changed(root)
+        return selection.select_changed(root, args.base)
     if args.paths:
         return selection.select_paths(root, args.paths)
     return selection.select_default(root)
@@ -70,13 +76,19 @@ def _default_collect(module_root: Path, files: list[Path]) -> list[Callable]:
 
 
 def _analyze(
-    root: Path, files: list[Path], run_coverage: CoverageFn, collect_callables: CollectFn
+    root: Path,
+    files: list[Path],
+    run_coverage: CoverageFn,
+    collect_callables: CollectFn,
+    clean: bool = False,
 ) -> list[Metric]:
-    """Per module: coverage, then callables; fail fast on the first error (spec §6, §7)."""
+    """Per module: coverage, then callables; fail fast on the first error (spec §6, §7).
+    Unless clean, both build into a private temp dir, not the module's out/ and cache/."""
     metrics: list[Metric] = []
     for module, module_files in group_by_module(files, root).items():
-        lcov = run_coverage(module)
-        metrics.extend(attribute(c, lcov) for c in collect_callables(module, module_files))
+        with nullcontext() if clean else forge.private_artifacts():
+            lcov = run_coverage(module)
+            metrics.extend(attribute(c, lcov) for c in collect_callables(module, module_files))
     return metrics
 
 
@@ -143,9 +155,16 @@ def main(
     except _Unwritable as exc:  # --help text not delivered: same rule as the report
         _err(f"crap4sol: cannot write help: {exc}")
         return EXIT_ANALYSIS_FAILURE
+    usage_error = None
     if args.changed and args.paths:
+        usage_error = "--changed takes no paths"
+    elif args.base is not None and not args.changed:
+        usage_error = "--base requires --changed"
+    elif args.base is not None and (not args.base or args.base.startswith("-")):
+        usage_error = f"--base: invalid revision: {args.base!r}"
+    if usage_error:
         _err(parser.format_usage().rstrip("\n"))
-        _err("crap4sol: error: --changed takes no paths")
+        _err(f"crap4sol: error: {usage_error}")
         return EXIT_USAGE
     if args.coverage == "branch":
         _err(BRANCH_MSG)
@@ -163,8 +182,9 @@ def main(
             metrics = _analyze(
                 root,
                 files,
-                run_coverage or forge.run_coverage,
+                run_coverage or partial(forge.run_coverage, clean=args.clean),
                 collect_callables or _default_collect,
+                args.clean,
             )
             text = report.render(report.sort_metrics(metrics))
         else:

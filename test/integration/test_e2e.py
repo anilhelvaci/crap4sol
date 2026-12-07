@@ -276,10 +276,10 @@ def test_nested_module_gets_its_own_coverage(nested, capsys):
 
 
 def test_nested_module_out_dir_is_cleaned(nested, capsys):
-    # issue #5: forge clean runs per module, in the nested module's root too
+    # issue #5 (#8: --clean only): forge clean runs per module, in the nested module's root too
     (nested / "out").mkdir()
     (nested / "out" / "stale-marker.txt").write_text("stale")
-    assert call(["pkg"]) == 0
+    assert call(["--clean", "pkg"]) == 0
     assert not (nested / "out" / "stale-marker.txt").exists()
 
 
@@ -287,7 +287,7 @@ def test_selecting_nested_module_leaves_root_out_untouched(nested, capsys):
     root_marker = nested.parent / "out" / "root-marker.txt"
     root_marker.parent.mkdir(exist_ok=True)
     root_marker.write_text("keep")
-    assert call(["pkg"]) == 0
+    assert call(["--clean", "pkg"]) == 0
     assert root_marker.exists()
 
 
@@ -297,7 +297,7 @@ def test_custom_out_dir_in_foundry_toml_is_cleaned(sample, capsys):
     toml.write_text(toml.read_text().replace('libs = ["lib"]', 'libs = ["lib"]\nout = "artifacts"'))
     (sample / "artifacts").mkdir()
     (sample / "artifacts" / "stale-marker.txt").write_text("stale")
-    assert call([]) == 2
+    assert call(["--clean"]) == 2
     assert not (sample / "artifacts" / "stale-marker.txt").exists()
 
 
@@ -345,14 +345,14 @@ def test_compile_error_names_forge_build(sample, capsys):
     assert "forge build failed" in err
 
 
-def test_run_cleans_stale_build_artifacts(sample, capsys):
-    # issue #5: forge clean runs first, wiping out/ and clearing forge's build cache
+def test_clean_run_cleans_stale_build_artifacts(sample, capsys):
+    # issue #5 (#8: --clean only): forge clean runs first, wiping out/ and the build cache
     (sample / "out").mkdir(exist_ok=True)
     (sample / "out" / "stale-marker.txt").write_text("stale")
     (sample / "cache").mkdir(exist_ok=True)
     stale_cache = sample / "cache" / "solidity-files-cache.json"
     stale_cache.write_text('{"stale": true}')
-    assert call([]) == 2  # sample breaches the threshold; the run itself succeeded
+    assert call(["--clean"]) == 2  # sample breaches the threshold; the run itself succeeded
     assert not (sample / "out" / "stale-marker.txt").exists()
     assert not stale_cache.exists() or stale_cache.read_text() != '{"stale": true}'
 
@@ -384,3 +384,92 @@ def test_console_script_default_run_exits_two(sample):
     proc = subprocess.run([_script()], cwd=sample, capture_output=True, text=True)
     assert proc.returncode == 2
     assert proc.stdout.splitlines()[0].startswith("Function")
+
+
+# --- issue #8: out/ and cache/ untouched by default; --changed --base -----------------
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    """Every file under out/ and cache/ (relative path -> bytes), plus the dirs themselves."""
+    snap = {}
+    for name in ("out", "cache"):
+        d = root / name
+        snap[name] = d.is_dir()
+        if d.is_dir():
+            for f in sorted(d.rglob("*")):
+                snap[str(f.relative_to(root))] = f.read_bytes() if f.is_file() else b"<dir>"
+    return snap
+
+
+def test_default_run_leaves_prebuilt_out_and_cache_untouched(sample, capsys):
+    # acceptance: neither forge coverage nor Slither's compile touches the shared folders
+    subprocess.run(["forge", "build"], cwd=sample, check=True, capture_output=True)
+    (sample / "out" / "marker.txt").write_text("keep")
+    before = _tree(sample)
+    assert call([]) == 2
+    assert _tree(sample) == before
+    assert len(rows(capsys.readouterr().out)) > 0
+
+
+def test_default_run_creates_no_out_or_cache(sample, capsys):
+    assert not (sample / "out").exists() and not (sample / "cache").exists()
+    assert call([]) == 2
+    assert not (sample / "out").exists()
+    assert not (sample / "cache").exists()
+
+
+def test_default_run_leaves_custom_out_dir_untouched(sample, capsys):
+    toml = sample / "foundry.toml"
+    toml.write_text(toml.read_text().replace('libs = ["lib"]', 'libs = ["lib"]\nout = "artifacts"'))
+    (sample / "artifacts").mkdir()
+    (sample / "artifacts" / "marker.txt").write_text("keep")
+    assert call([]) == 2
+    assert [p.name for p in (sample / "artifacts").iterdir()] == ["marker.txt"]
+
+
+def test_default_run_nested_module_leaves_its_out_untouched(nested, capsys):
+    (nested / "out").mkdir()
+    (nested / "out" / "marker.txt").write_text("keep")
+    assert call(["pkg"]) == 0
+    assert [p.name for p in (nested / "out").iterdir()] == ["marker.txt"]
+    assert not (nested / "cache").exists()
+
+
+def test_default_run_ignores_stale_artifacts_in_out(sample, capsys):
+    # stale out/ can't leak in: the build is private and fresh every run
+    (sample / "out").mkdir()
+    (sample / "out" / "stale-marker.txt").write_text("stale")
+    assert call([]) == 2
+    assert (sample / "out" / "stale-marker.txt").read_text() == "stale"
+
+
+def test_changed_base_on_clean_tree_analyzes_committed_change(repo, capsys):
+    # acceptance: clean tree + commits since <rev> touching src/X.sol -> X.sol analyzed
+    _git(repo, "tag", "base")
+    base = repo / "src" / "Base.sol"
+    base.write_text(base.read_text() + "\n// touched\n")
+    _git(repo, "commit", "-qam", "touch Base")
+    assert call(["--changed"]) == 0
+    assert capsys.readouterr().out.strip() == "No Solidity files to analyze."
+    assert call(["--changed", "--base", "base"]) == 0
+    assert {ident(r) for r in rows(capsys.readouterr().out)} == BASE_ROWS
+
+
+def test_changed_base_unknown_rev_exits_three(repo, capsys):
+    assert call(["--changed", "--base", "nope"]) == 3
+    assert "--base nope" in capsys.readouterr().err
+
+
+def test_failing_fuzz_test_leaves_no_failure_records_in_cache(sample, capsys):
+    # forge persists fuzz counterexamples and the failed-test list under cache/ by default
+    (sample / "test" / "Fz.t.sol").write_text(
+        "// SPDX-License-Identifier: MIT\n"
+        "pragma solidity ^0.8.20;\n"
+        "contract FzTest {\n"
+        "    function testFuzz_x(uint256 a) public pure { require(a < 10, \"boom\"); }\n"
+        "}\n"
+    )
+    assert call([]) == 3
+    assert "forge coverage failed" in capsys.readouterr().err
+    assert not (sample / "cache").exists()
+    assert not (sample / "out").exists()

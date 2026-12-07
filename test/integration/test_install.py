@@ -326,7 +326,7 @@ def test_launcher_keeps_cwd_and_passes_exit_three(linked, tmp_path):
     fake_bin(tools, "forge", "echo forge-boom >&2; exit 7")
     p = run([linked], proj, {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"})
     assert p.returncode == 3, p.stdout + p.stderr
-    assert "forge clean failed" in p.stderr
+    assert "forge build failed" in p.stderr
     assert p.stdout == ""
 
 

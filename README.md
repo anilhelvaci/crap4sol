@@ -51,6 +51,8 @@ Run from the project root:
 ```sh
 crap4sol                          # all .sol files under src/
 crap4sol --changed                # changed/added/untracked .sol files under src/ (git status)
+crap4sol --changed --base origin/main  # ...plus .sol files added/modified in origin/main...HEAD
+crap4sol --clean                  # forge clean, then build in the project's own out/ and cache/
 crap4sol src/Vault.sol pkg        # a file directly; a directory expands to <dir>/src/**/*.sol
 crap4sol --coverage line          # coverage measure (default: line)
 crap4sol --help
@@ -60,9 +62,20 @@ crap4sol --help
   `*.s.sol` files.
 - Files are grouped by module: the nearest ancestor holding `foundry.toml`, bounded by the
   project root. `forge coverage` and Slither run once per module.
-- Per module crap4sol runs `forge clean && forge build && forge coverage`. **`forge clean` wipes
-  the module's configured artifacts directory (default `out/`) and clears forge's build cache
-  in its cache directory (default `cache/`, `solidity-files-cache.json`).** A compile error fails at `forge build` (exit `3`).
+- `--base <rev>` (needs `--changed`) adds the `.sol` files under `src/` that were added or
+  modified in `git diff <rev>...HEAD` (changes since the merge base; a rename counts as added) to
+  the working-tree changes. Made for gates and CI, which run on a clean, committed tree where
+  plain `--changed` selects nothing. An unknown `<rev>`, or no merge base (e.g. a shallow
+  clone: fetch enough history, `fetch-depth: 0` in GitHub Actions), exits `3`.
+- Per module crap4sol runs `forge build && forge coverage` and Slither. By default all three
+  build into a private temp dir (via `FOUNDRY_OUT`, `FOUNDRY_CACHE_PATH`, …), deleted
+  afterwards: **your `out/` and `cache/` are left untouched**, and stale artifacts there can't
+  leak in. A compile error fails at `forge build` (exit `3`). crap4sol still writes
+  `<module>/lcov.info`.
+- `--clean` runs `forge clean && forge build && forge coverage` in the module's own folders
+  instead (the pre-#8 behavior), e.g. when tests read artifacts by a literal `out/` path.
+  **`forge clean` wipes the module's configured artifacts directory (default `out/`) and clears
+  forge's build cache in its cache directory (default `cache/`, `solidity-files-cache.json`).**
 - An empty selection prints `No Solidity files to analyze.` and exits `0`.
 - `--coverage branch` is not implemented yet: it prints `Branch coverage not implemented yet.`
   to stderr and exits `1`.
@@ -85,9 +98,9 @@ The table goes to stdout; warnings and errors go to stderr. Cov% rounds down and
 | Code | Meaning |
 |------|---------|
 | 0 | success: empty selection, or max CRAP ≤ 8.0 (and the output was written) |
-| 1 | usage error, including `--coverage branch` |
+| 1 | usage error, including `--coverage branch`, `--base` without `--changed` |
 | 2 | CRAP threshold exceeded (max CRAP > 8.0); stderr `CRAP threshold exceeded: <max> > 8.0` |
-| 3 | analysis failure: `forge coverage` failed (incl. failing tests), Slither/compile error, I/O error, `--changed` outside a git repo, unexpected internal error (e.g. analyzer crash), stdout not writable (closed pipe or fd, full disk), even for an empty selection, `--help` or a threshold breach |
+| 3 | analysis failure: `forge coverage` failed (incl. failing tests), Slither/compile error, I/O error, `--changed` outside a git repo, bad `--base` rev, unexpected internal error (e.g. analyzer crash), stdout not writable (closed pipe or fd, full disk), even for an empty selection, `--help` or a threshold breach |
 
 The threshold is fixed at `8.0` and is not configurable.
 

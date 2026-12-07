@@ -275,3 +275,145 @@ def test_repo_root_with_trailing_space_in_name(tmp_path):
     write(root, "src/A.sol")
     assert select_changed(root) == [root / "src/A.sol"]
 
+
+
+# --- issue #8: --base <rev> adds files changed in <rev>...HEAD ----------------------------
+
+
+def commit(root: Path, msg: str = "c") -> None:
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", msg)
+
+
+def test_base_selects_committed_change_on_clean_tree(repo):
+    # acceptance: clean tree, commits since <rev> touch src/A.sol -> A.sol analyzed
+    git(repo, "tag", "base")
+    write(repo, "src/A.sol", "// changed\n")
+    commit(repo)
+    assert select_changed(repo) == []
+    assert rels(repo, select_changed(repo, "base")) == ["src/A.sol"]
+
+
+def test_base_selects_committed_added_file(repo):
+    git(repo, "tag", "base")
+    write(repo, "src/New.sol")
+    commit(repo)
+    assert rels(repo, select_changed(repo, "base")) == ["src/New.sol"]
+
+
+def test_base_unions_committed_and_working_tree_changes(repo):
+    git(repo, "tag", "base")
+    write(repo, "src/A.sol", "// committed\n")
+    commit(repo)
+    write(repo, "src/B.sol", "// dirty\n")
+    write(repo, "src/Untracked.sol")
+    assert rels(repo, select_changed(repo, "base")) == ["src/A.sol", "src/B.sol", "src/Untracked.sol"]
+
+
+def test_base_dedupes_file_changed_in_commit_and_working_tree(repo):
+    git(repo, "tag", "base")
+    write(repo, "src/A.sol", "// committed\n")
+    commit(repo)
+    write(repo, "src/A.sol", "// dirty too\n")
+    assert rels(repo, select_changed(repo, "base")) == ["src/A.sol"]
+
+
+def test_base_skips_committed_deletion(repo):
+    git(repo, "tag", "base")
+    git(repo, "rm", "-q", "src/A.sol")
+    commit(repo)
+    assert select_changed(repo, "base") == []
+
+
+def test_base_renamed_file_gives_new_path_only(repo):
+    git(repo, "tag", "base")
+    git(repo, "mv", "src/A.sol", "src/Moved.sol")
+    commit(repo)
+    assert rels(repo, select_changed(repo, "base")) == ["src/Moved.sol"]
+
+
+def test_base_file_committed_then_deleted_in_working_tree_is_skipped(repo):
+    git(repo, "tag", "base")
+    write(repo, "src/A.sol", "// committed\n")
+    commit(repo)
+    (repo / "src/A.sol").unlink()
+    assert select_changed(repo, "base") == []
+
+
+def test_base_applies_src_and_exclusion_rules(repo):
+    git(repo, "tag", "base")
+    write(repo, "Root.sol", "// changed\n")
+    write(repo, "src/notes.md", "changed\n")
+    write(repo, "src/test/T.sol")
+    write(repo, "src/A.t.sol")
+    commit(repo)
+    assert select_changed(repo, "base") == []
+
+
+def test_base_uses_merge_base_not_tip_of_base(repo):
+    # three-dot: changes made on <rev> after the fork point are not ours
+    git(repo, "branch", "-q", "-M", "main")
+    git(repo, "switch", "-qc", "feature")
+    write(repo, "src/A.sol", "// feature\n")
+    commit(repo)
+    git(repo, "switch", "-q", "main")
+    write(repo, "src/B.sol", "// main moved on\n")
+    commit(repo)
+    git(repo, "switch", "-q", "feature")
+    assert rels(repo, select_changed(repo, "main")) == ["src/A.sol"]
+
+
+def test_base_head_selects_only_working_tree(repo):
+    write(repo, "src/A.sol", "// dirty\n")
+    assert rels(repo, select_changed(repo, "HEAD")) == ["src/A.sol"]
+
+
+def test_base_accepts_commit_sha(repo):
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    write(repo, "src/A.sol", "// committed\n")
+    commit(repo)
+    assert rels(repo, select_changed(repo, sha)) == ["src/A.sol"]
+
+
+def test_base_paths_with_space_and_non_ascii_round_trip(repo):
+    git(repo, "tag", "base")
+    write(repo, "src/My Token.sol")
+    write(repo, "src/Jetoné.sol")
+    commit(repo)
+    assert rels(repo, select_changed(repo, "base")) == ["src/Jetoné.sol", "src/My Token.sol"]
+
+
+def test_base_project_root_in_repo_subdir(repo):
+    git(repo, "tag", "base")
+    write(repo, "pkg/src/C.sol")
+    write(repo, "src/A.sol", "// outside pkg\n")
+    commit(repo)
+    assert select_changed(repo / "pkg", "base") == [repo / "pkg/src/C.sol"]
+
+
+@pytest.mark.parametrize("rev", ["nope", "HEAD~5", "deadbeef"])
+def test_base_unknown_rev_raises_analysis_error_naming_it(repo, rev):
+    with pytest.raises(AnalysisError) as ei:
+        select_changed(repo, rev)
+    assert f"--base {rev}" in str(ei.value)
+    assert "not a commit" in str(ei.value)
+
+
+def test_base_option_like_rev_is_not_taken_as_git_option(repo, tmp_path):
+    # --end-of-options: `--output=<f>` must not make git write a file
+    target = tmp_path / "pwned"
+    with pytest.raises(AnalysisError):
+        select_changed(repo, f"--output={target}")
+    assert not target.exists()
+
+
+def test_base_without_merge_base_raises_analysis_error(repo):
+    git(repo, "branch", "-q", "-M", "main")
+    git(repo, "switch", "-q", "--orphan", "other")
+    write(repo, "src/Z.sol")
+    commit(repo)
+    git(repo, "switch", "-q", "main")
+    with pytest.raises(AnalysisError):
+        select_changed(repo, "other")

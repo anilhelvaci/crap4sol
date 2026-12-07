@@ -14,6 +14,7 @@ API under test:
     - table (report.render of report.sort_metrics) on stdout; warnings/errors on stderr.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -655,3 +656,148 @@ def test_help_with_broken_stdout_exits_three(project, monkeypatch):
     # help text could not be delivered: same rule as the report (stdout not writable -> 3)
     monkeypatch.setattr("sys.stdout", _BrokenStdout())
     assert call(["--help"], **Recorder().kw) == 3
+
+
+# --- issue #8: --base, --clean, private out/ and cache/ ---------------------------------
+
+_ARTIFACT_KEYS = (
+    "FOUNDRY_OUT",
+    "FOUNDRY_CACHE_PATH",
+    "FOUNDRY_BUILD_INFO_PATH",
+    "FOUNDRY_TEST_FAILURES_FILE",
+    "FOUNDRY_FUZZ_FAILURE_PERSIST_DIR",
+    "FOUNDRY_INVARIANT_FAILURE_PERSIST_DIR",
+)
+
+
+def test_base_without_changed_is_usage_error(project, capsys):
+    rec = Recorder()
+    assert call(["--base", "main"], **rec.kw) == 1
+    err = capsys.readouterr().err
+    assert "usage:" in err.lower()
+    assert "--base requires --changed" in err
+    assert rec.log == []
+
+
+def test_base_without_value_is_usage_error(project):
+    assert call(["--changed", "--base"], **Recorder().kw) == 1
+
+
+@pytest.mark.parametrize("rev", ["", "-x", "--output=/tmp/x"])
+def test_base_empty_or_option_like_is_usage_error(project, capsys, rev):
+    rec = Recorder()
+    assert call(["--changed", f"--base={rev}"], **rec.kw) == 1
+    assert "--base: invalid revision" in capsys.readouterr().err
+    assert rec.log == []
+
+
+def test_changed_base_with_paths_is_usage_error(project):
+    assert call(["--changed", "--base", "main", "src/A.sol"], **Recorder().kw) == 1
+
+
+def test_changed_base_passes_rev_to_selection(project, monkeypatch):
+    seen = []
+
+    def fake_select(root, base=None):
+        seen.append((root, base))
+        return [project / "src" / "A.sol"]
+
+    monkeypatch.setattr("crap4sol.selection.select_changed", fake_select)
+    rec = Recorder()
+    assert call(["--changed", "--base", "origin/main"], **rec.kw) == 0
+    assert seen == [(project, "origin/main")]
+    assert ("coverage", project) in rec.log
+
+
+def test_changed_without_base_passes_none(project, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "crap4sol.selection.select_changed", lambda root, base=None: seen.append(base) or []
+    )
+    assert call(["--changed"], **Recorder().kw) == 0
+    assert seen == [None]
+
+
+def test_bad_base_rev_exits_three(project, capsys):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    assert call(["--changed", "--base", "no-such-rev"], **Recorder().kw) == 3
+    err = capsys.readouterr().err
+    assert "--base no-such-rev" in err
+
+
+class EnvRecorder(Recorder):
+    """Records the forge artifact env each adapter saw."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.env = []
+
+    def _snap(self, step):
+        self.env.append((step, {k: os.environ.get(k) for k in _ARTIFACT_KEYS}))
+
+    def run_coverage(self, module_root):
+        self._snap("coverage")
+        return super().run_coverage(module_root)
+
+    def collect_callables(self, module_root, files):
+        self._snap("collect")
+        return super().collect_callables(module_root, files)
+
+
+@pytest.fixture
+def no_artifact_env(monkeypatch):
+    for key in _ARTIFACT_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_default_run_builds_into_private_temp_dir(project, no_artifact_env):
+    rec = EnvRecorder()
+    assert call([], **rec.kw) == 0
+    (_, cov_env), (_, col_env) = rec.env
+    out = Path(cov_env["FOUNDRY_OUT"])
+    assert out.is_absolute() and not out.is_relative_to(project)
+    assert not Path(cov_env["FOUNDRY_CACHE_PATH"]).is_relative_to(project)
+    # Slither's compile follows the same private dirs as forge coverage
+    assert col_env == cov_env
+    assert not out.parent.exists()  # removed after the module
+    assert all(k not in os.environ for k in _ARTIFACT_KEYS)
+
+
+def test_each_module_gets_its_own_private_dir(two_modules, no_artifact_env):
+    rec = EnvRecorder()
+    call([".", "pkg"], **rec.kw)
+    outs = {env["FOUNDRY_OUT"] for step, env in rec.env if step == "coverage"}
+    assert len(outs) == 2
+
+
+def test_clean_run_uses_project_out_and_cache(project, no_artifact_env):
+    rec = EnvRecorder()
+    assert call(["--clean"], **rec.kw) == 0
+    assert all(v is None for _, env in rec.env for v in env.values())
+
+
+def test_private_dir_removed_and_env_restored_on_analysis_error(project, monkeypatch):
+    monkeypatch.setenv("FOUNDRY_OUT", "mine")
+    rec = EnvRecorder(cov_error={project: AnalysisError("boom")})
+    assert call([], **rec.kw) == 3
+    assert not Path(rec.env[0][1]["FOUNDRY_OUT"]).parent.exists()
+    assert os.environ["FOUNDRY_OUT"] == "mine"
+
+
+def test_default_coverage_adapter_gets_clean_flag(project, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "crap4sol.forge.run_coverage", lambda root, *, clean=False: seen.append(clean)
+    )
+    rec = Recorder()
+    call([], collect_callables=rec.collect_callables)
+    call(["--clean"], collect_callables=rec.collect_callables)
+    assert seen == [False, True]
+
+
+def test_help_documents_base_and_clean(project, capsys):
+    call(["--help"])
+    out = capsys.readouterr().out
+    assert "--base" in out and "--clean" in out
