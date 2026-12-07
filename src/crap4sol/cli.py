@@ -4,7 +4,6 @@ import argparse
 import os
 import sys
 from collections.abc import Callable as Fn
-from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import NoReturn
@@ -53,7 +52,7 @@ def _parser() -> _Parser:
     p.add_argument("--base", metavar="REV",
                    help="with --changed, also files added/modified in REV...HEAD")
     p.add_argument("--clean", action="store_true",
-                   help="run forge clean, then build in the project's own out/ and cache/")
+                   help="run forge clean and forge build before forge coverage (wipes out/ and cache/)")
     p.add_argument("paths", nargs="*", metavar="path",
                    help="file to analyze, or directory whose src/ is scanned")
     return p
@@ -80,15 +79,12 @@ def _analyze(
     files: list[Path],
     run_coverage: CoverageFn,
     collect_callables: CollectFn,
-    clean: bool = False,
 ) -> list[Metric]:
-    """Per module: coverage, then callables; fail fast on the first error (spec §6, §7).
-    Unless clean, both build into a private temp dir, not the module's out/ and cache/."""
+    """Per module: coverage, then callables; fail fast on the first error (spec §6, §7)."""
     metrics: list[Metric] = []
     for module, module_files in group_by_module(files, root).items():
-        with nullcontext() if clean else forge.private_artifacts():
-            lcov = run_coverage(module)
-            metrics.extend(attribute(c, lcov) for c in collect_callables(module, module_files))
+        lcov = run_coverage(module)
+        metrics.extend(attribute(c, lcov) for c in collect_callables(module, module_files))
     return metrics
 
 
@@ -184,7 +180,6 @@ def main(
                 files,
                 run_coverage or partial(forge.run_coverage, clean=args.clean),
                 collect_callables or _default_collect,
-                args.clean,
             )
             text = report.render(report.sort_metrics(metrics))
         else:

@@ -49,7 +49,8 @@ crap4sol --help
 - `--changed`: analyze changed `.sol` files under `src/`.
 - `--base <rev>`: with `--changed`, also files changed in `<rev>...HEAD` (§5). Without
   `--changed`, or a `<rev>` that is empty or starts with `-`: usage error, exit `1`.
-- `--clean`: run `forge clean` and build in the module's own artifact/cache dirs (§7).
+- `--clean`: run `forge clean` and `forge build` before `forge coverage` (§7). Default: only
+  `forge coverage`.
 - `<path...>`: a file is analyzed directly; a directory expands to `.sol` files under its `src/` subtree.
 - `--coverage line|branch`: coverage measure. Default `line`.
   - Phase 1: `branch` prints `Branch coverage not implemented yet.` to stderr and exits `1`.
@@ -80,15 +81,12 @@ crap4sol --help
 ## 7. Coverage pipeline (per module)
 
 1. Delete stale `<module>/lcov.info`.
-2. Unless `--clean`: point forge at a fresh temp dir for this module via env (`FOUNDRY_OUT`,
-   `FOUNDRY_BUILD_INFO_PATH`, `FOUNDRY_CACHE_PATH`, `FOUNDRY_TEST_FAILURES_FILE`,
-   `FOUNDRY_FUZZ_FAILURE_PERSIST_DIR`, `FOUNDRY_INVARIANT_FAILURE_PERSIST_DIR`) for steps 3-5;
-   remove it afterwards. The module's own `out/` and `cache/` are never touched.
-   With `--clean`: run `forge clean` in module root first, and build in its own dirs.
-3. In module root run `forge build`, then
-   `forge coverage --report lcov --report-file <module>/lcov.info`.
+2. With `--clean` only: in module root run `forge clean`, then `forge build` (for tests that
+   read artifacts from `out/`, e.g. OZ's validating `Upgrades`).
+3. In module root run `forge coverage --report lcov --report-file <module>/lcov.info`; it
+   compiles on its own.
 4. Parse LCOV.
-5. Analyze the module's selected files (Slither; its compile inherits step 2's env).
+5. Analyze the module's selected files (Slither).
 
 - `forge clean`/`forge build`/`forge coverage` non-zero exit (incl. failing tests) → fail fast
   (exit `3`), naming the step.

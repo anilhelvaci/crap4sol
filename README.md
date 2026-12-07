@@ -67,22 +67,21 @@ crap4sol --help
   the working-tree changes. Made for gates and CI, which run on a clean, committed tree where
   plain `--changed` selects nothing. An unknown `<rev>`, or no merge base (e.g. a shallow
   clone: fetch enough history, `fetch-depth: 0` in GitHub Actions), exits `3`.
-- Per module crap4sol runs `forge build && forge coverage` and Slither. By default all three
-  build into a private temp dir (via `FOUNDRY_OUT`, `FOUNDRY_CACHE_PATH`, …), deleted
-  afterwards: **your `out/` and `cache/` are left untouched**, and stale artifacts there can't
-  leak in. A compile error fails at `forge build` (exit `3`). crap4sol still writes
-  `<module>/lcov.info`.
-- `--clean` runs `forge clean && forge build && forge coverage` in the module's own folders
-  instead (the pre-#8 behavior), e.g. when tests read artifacts by a literal `out/` path.
-  **`forge clean` wipes the module's configured artifacts directory (default `out/`) and clears
-  forge's build cache in its cache directory (default `cache/`, `solidity-files-cache.json`).**
-  Reports are identical in both modes.
+- Per module crap4sol runs `forge coverage`, then Slither. There is no `forge clean` and no
+  `forge build`: `forge coverage` compiles on its own and doesn't need `out/`. A compile error
+  fails at `forge coverage` (exit `3`). crap4sol also writes `<module>/lcov.info`. Slither
+  compiles with `forge build --force`, so `out/` and `cache/` are rewritten either way.
+- `--clean` runs `forge clean && forge build && forge coverage` instead, for tests that read
+  artifacts from `out/` (see below). **`forge clean` wipes the module's configured artifacts
+  directory (default `out/`) and clears forge's build cache in its cache directory (default
+  `cache/`, `solidity-files-cache.json`).** Reports are identical with and without it.
 - **OpenZeppelin upgrades plugin**: crap4sol assumes tests don't call the validating
-  `Upgrades.*` functions (`openzeppelin-foundry-upgrades`). Those read artifacts from
-  `vm.projectRoot()/<FOUNDRY_OUT>` and need a clean `out/`, so they fail in the default mode.
-  Deploy proxies in tests with `UnsafeUpgrades` and an implementation you create yourself, as OZ
-  recommends for `forge coverage`, and keep validation in deploy scripts or a separate test
-  outside the measured profile. Otherwise, pass `--clean`.
+  `Upgrades.*` functions (`openzeppelin-foundry-upgrades`). Those read artifacts and build-info
+  from `out/` and need a fresh full build (OZ: "run `forge clean` before running your tests"),
+  so without `--clean` they fail. Deploy proxies in tests with `UnsafeUpgrades` and
+  an implementation you create yourself, as OZ recommends for `forge coverage`, and keep
+  validation in deploy scripts or a separate test outside the measured profile. Otherwise,
+  pass `--clean`.
 - An empty selection prints `No Solidity files to analyze.` and exits `0`.
 - `--coverage branch` is not implemented yet: it prints `Branch coverage not implemented yet.`
   to stderr and exits `1`.

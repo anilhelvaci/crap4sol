@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from crap4sol.errors import AnalysisError
-from crap4sol.forge import private_artifacts, run_coverage
+from crap4sol.forge import run_coverage
 from crap4sol.lcov import FileCoverage
 
 LCOV = """\
@@ -302,8 +302,8 @@ def test_runner_oserror_message_names_forge_and_module(module):
 
     with pytest.raises(AnalysisError) as ei:
         run_coverage(module, runner=missing)
-    # issue #8: without clean, an always-raising runner fails at the first step, forge build
-    assert "forge build" in str(ei.value)
+    # issue #8: without clean, coverage is the only step
+    assert "forge coverage" in str(ei.value)
     assert str(module) in str(ei.value)
 
 
@@ -450,13 +450,13 @@ def test_clean_failure_skips_build_and_coverage(module):
 def test_build_failure_raises_analysis_error(module):
     fake = FakeRunner(returncode=1, fail_step="build")
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
 
 
 def test_build_failure_error_names_forge_build(module):
     fake = FakeRunner(returncode=1, fail_step="build", stderr="Compiler run failed")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     msg = str(ei.value)
     assert "forge build failed" in msg
     assert "forge coverage" not in msg
@@ -471,7 +471,7 @@ def test_build_failure_error_names_module_exit_code_and_output(module):
         lcov_text=LCOV.format(sf="src/A.sol"),
     )
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     msg = str(ei.value)
     assert str(module) in msg
     assert "exit 2" in msg
@@ -482,22 +482,22 @@ def test_build_failure_error_names_module_exit_code_and_output(module):
 def test_build_failure_skips_coverage(module):
     fake = FakeRunner(returncode=1, fail_step="build", lcov_text=LCOV.format(sf="src/A.sol"))
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
-    assert [argv for argv, _ in fake.calls] == [["forge", "build"]]
+        run_coverage(module, runner=fake, clean=True)
+    assert [argv for argv, _ in fake.calls] == [["forge", "clean"], ["forge", "build"]]
 
 
 def test_build_failure_does_not_use_stale_lcov(module):
     (module / "lcov.info").write_text(LCOV.format(sf="src/Stale.sol"))
     fake = FakeRunner(returncode=1, fail_step="build")
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert not (module / "lcov.info").exists()
 
 
 def test_build_bytes_output_decoded_in_error(module):
     fake = FakeRunner(returncode=1, fail_step="build", stderr=b"\xff build boom")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert "build boom" in str(ei.value)
     assert "b'" not in str(ei.value)
 
@@ -529,9 +529,9 @@ def test_build_oserror_raises_analysis_error_naming_forge_build(module):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=runner)
+        run_coverage(module, runner=runner, clean=True)
     assert "forge build" in str(ei.value)
-    assert calls == ["build"]
+    assert calls == ["clean", "build"]
 
 
 RECORDING_STUB_FORGE = """#!/bin/sh
@@ -574,7 +574,7 @@ def test_default_runner_build_failure_names_forge_build(module, tmp_path, monkey
     forge.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module)
+        run_coverage(module, clean=True)
     assert "forge build failed" in str(ei.value)
     assert "Compiler run failed: stub" in str(ei.value)
 
@@ -582,7 +582,7 @@ def test_default_runner_build_failure_names_forge_build(module, tmp_path, monkey
 # --- issue #5 review follow-ups ---------------------------------------------------------
 
 
-def test_coverage_oserror_after_clean_build_names_forge_coverage(module):
+def test_coverage_oserror_names_forge_coverage(module):
     calls = []
 
     def runner(argv, cwd):
@@ -593,24 +593,24 @@ def test_coverage_oserror_after_clean_build_names_forge_coverage(module):
 
     with pytest.raises(AnalysisError) as ei:
         run_coverage(module, runner=runner)
-    assert calls == ["build", "coverage"]
+    assert calls == ["coverage"]
     assert "forge coverage" in str(ei.value)
     assert str(module) in str(ei.value)
 
 
-# --- issue #8: no forge clean by default; private out/ and cache/ -----------------------
+# --- issue #8: no forge clean / forge build by default -----------------------
 
 
-def test_default_runs_build_then_coverage_without_clean(module):
+def test_default_runs_only_forge_coverage(module):
+    # forge coverage compiles on its own; build is only for tests reading out/ (OZ Upgrades)
     fake = FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))
     run_coverage(module, runner=fake)
     assert [argv for argv, _ in fake.calls] == [
-        ["forge", "build"],
         ["forge", "coverage", "--report", "lcov", "--report-file", _report_file(module)],
     ]
 
 
-def test_default_runner_never_runs_forge_clean(module, tmp_path, monkeypatch):
+def test_default_runner_runs_neither_clean_nor_build(module, tmp_path, monkeypatch):
     bin_dir = tmp_path / "recbin"
     bin_dir.mkdir()
     forge = bin_dir / "forge"
@@ -620,66 +620,4 @@ def test_default_runner_never_runs_forge_clean(module, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FORGE_LOG", str(log))
     run_coverage(module)
-    assert log.read_text().split() == ["build", "coverage"]
-
-
-_ARTIFACT_KEYS = (
-    "FOUNDRY_OUT",
-    "FOUNDRY_CACHE_PATH",
-    "FOUNDRY_BUILD_INFO_PATH",
-    "FOUNDRY_TEST_FAILURES_FILE",
-    "FOUNDRY_FUZZ_FAILURE_PERSIST_DIR",
-    "FOUNDRY_INVARIANT_FAILURE_PERSIST_DIR",
-)
-
-
-def test_private_artifacts_points_forge_at_fresh_temp_dirs(module, monkeypatch):
-    for key in _ARTIFACT_KEYS:
-        monkeypatch.delenv(key, raising=False)
-    with private_artifacts() as tmp:
-        assert os.environ["FOUNDRY_OUT"] == str(tmp / "out")
-        assert os.environ["FOUNDRY_CACHE_PATH"] == str(tmp / "cache")
-        assert os.environ["FOUNDRY_BUILD_INFO_PATH"] == str(tmp / "out" / "build-info")
-        assert os.environ["FOUNDRY_TEST_FAILURES_FILE"] == str(tmp / "cache" / "test-failures")
-        assert os.environ["FOUNDRY_FUZZ_FAILURE_PERSIST_DIR"] == str(tmp / "cache" / "fuzz")
-        assert os.environ["FOUNDRY_INVARIANT_FAILURE_PERSIST_DIR"] == str(tmp / "cache" / "invariant")
-        assert tmp.is_dir() and list(tmp.iterdir()) == []
-        assert not tmp.is_relative_to(module)
-    assert not tmp.exists()
-    assert all(key not in os.environ for key in _ARTIFACT_KEYS)
-
-
-def test_private_artifacts_restores_caller_env(monkeypatch):
-    monkeypatch.setenv("FOUNDRY_OUT", "mine")
-    monkeypatch.delenv("FOUNDRY_CACHE_PATH", raising=False)
-    with private_artifacts():
-        assert os.environ["FOUNDRY_OUT"] != "mine"
-    assert os.environ["FOUNDRY_OUT"] == "mine"
-    assert "FOUNDRY_CACHE_PATH" not in os.environ
-
-
-def test_private_artifacts_restores_env_and_removes_dir_on_error(monkeypatch):
-    monkeypatch.delenv("FOUNDRY_OUT", raising=False)
-    with pytest.raises(AnalysisError):
-        with private_artifacts() as tmp:
-            raise AnalysisError("boom")
-    assert "FOUNDRY_OUT" not in os.environ
-    assert not tmp.exists()
-
-
-def test_default_runner_sees_private_artifact_env(module, tmp_path, monkeypatch):
-    bin_dir = tmp_path / "envbin"
-    bin_dir.mkdir()
-    forge = bin_dir / "forge"
-    forge.write_text(
-        '#!/bin/sh\necho "$1 $FOUNDRY_OUT" >> "$FORGE_LOG"\n'
-        + RECORDING_STUB_FORGE.split("\n", 2)[2]
-    )
-    forge.chmod(0o755)
-    log = tmp_path / "forge.log"
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("FORGE_LOG", str(log))
-    with private_artifacts() as tmp:
-        run_coverage(module)
-    lines = [l for l in log.read_text().splitlines() if " " in l]
-    assert lines == [f"build {tmp / 'out'}", f"coverage {tmp / 'out'}"]
+    assert log.read_text().split() == ["coverage"]

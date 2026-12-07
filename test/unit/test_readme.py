@@ -79,7 +79,7 @@ def test_readme_mentions_via_ir(text):
 
 
 def test_readme_notes_forge_clean_build_coverage_per_module(text):
-    # issue #5, #8: --clean wipes out/ and cache/ before coverage
+    # issue #5, #8: --clean wipes out/ and cache/ and builds before coverage
     assert "forge clean && forge build && forge coverage" in text
 
 
@@ -116,7 +116,7 @@ def test_readme_install_mentions_uninstall_script(text):
     assert "./uninstall.sh" in _section(text, "## Install")
 
 
-# --- issue #8: --base, private build dirs, --clean ---------------------------------------
+# --- issue #8: --base, no forge clean / build by default, --clean ---------------------------------------
 
 
 def test_readme_documents_base_three_dot_diff(text):
@@ -129,9 +129,9 @@ def test_readme_documents_shallow_clone_caveat(text):
     assert "fetch-depth" in _section(text, "## Usage")
 
 
-def test_readme_says_out_and_cache_untouched_by_default(text):
+def test_readme_says_no_forge_clean_or_build_by_default(text):
     section = _section(text, "## Usage")
-    assert "`out/` and `cache/` are left untouched" in section
+    assert "There is no `forge clean` and no\n  `forge build`" in section
 
 
 def test_readme_says_forge_clean_only_with_clean_flag(text):

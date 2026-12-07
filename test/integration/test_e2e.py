@@ -337,10 +337,18 @@ def test_compile_error_exits_three(sample, capsys):
     assert out == ""
 
 
-def test_compile_error_names_forge_build(sample, capsys):
-    # issue #5: forge build runs before forge coverage, so a compile error fails at build
+def test_compile_error_names_forge_coverage(sample, capsys):
+    # issue #8: by default forge coverage is the only forge step, and it compiles
     (sample / "src" / "Broken.sol").write_text("pragma solidity ^0.8.20;\ncontract Broken {\n")
     assert call([]) == 3
+    _, err = capsys.readouterr()
+    assert "forge coverage failed" in err
+
+
+def test_clean_compile_error_names_forge_build(sample, capsys):
+    # issue #5: with --clean, forge build runs before forge coverage
+    (sample / "src" / "Broken.sol").write_text("pragma solidity ^0.8.20;\ncontract Broken {\n")
+    assert call(["--clean"]) == 3
     _, err = capsys.readouterr()
     assert "forge build failed" in err
 
@@ -386,61 +394,22 @@ def test_console_script_default_run_exits_two(sample):
     assert proc.stdout.splitlines()[0].startswith("Function")
 
 
-# --- issue #8: out/ and cache/ untouched by default; --changed --base -----------------
+# --- issue #8: no forge clean / forge build by default; --changed --base -----------------
 
 
-def _tree(root: Path) -> dict[str, bytes]:
-    """Every file under out/ and cache/ (relative path -> bytes), plus the dirs themselves."""
-    snap = {}
-    for name in ("out", "cache"):
-        d = root / name
-        snap[name] = d.is_dir()
-        if d.is_dir():
-            for f in sorted(d.rglob("*")):
-                snap[str(f.relative_to(root))] = f.read_bytes() if f.is_file() else b"<dir>"
-    return snap
-
-
-def test_default_run_leaves_prebuilt_out_and_cache_untouched(sample, capsys):
-    # acceptance: neither forge coverage nor Slither's compile touches the shared folders
-    subprocess.run(["forge", "build"], cwd=sample, check=True, capture_output=True)
-    (sample / "out" / "marker.txt").write_text("keep")
-    before = _tree(sample)
+def test_second_default_run_reports_same_table(sample, capsys):
+    # an incremental rebuild over existing out/ and cache/ scores like a fresh one
     assert call([]) == 2
-    assert _tree(sample) == before
-    assert len(rows(capsys.readouterr().out)) > 0
-
-
-def test_default_run_creates_no_out_or_cache(sample, capsys):
-    assert not (sample / "out").exists() and not (sample / "cache").exists()
+    first = capsys.readouterr().out
     assert call([]) == 2
-    assert not (sample / "out").exists()
-    assert not (sample / "cache").exists()
+    assert capsys.readouterr().out == first
 
 
-def test_default_run_leaves_custom_out_dir_untouched(sample, capsys):
-    toml = sample / "foundry.toml"
-    toml.write_text(toml.read_text().replace('libs = ["lib"]', 'libs = ["lib"]\nout = "artifacts"'))
-    (sample / "artifacts").mkdir()
-    (sample / "artifacts" / "marker.txt").write_text("keep")
+def test_default_run_matches_clean_run(sample, capsys):
     assert call([]) == 2
-    assert [p.name for p in (sample / "artifacts").iterdir()] == ["marker.txt"]
-
-
-def test_default_run_nested_module_leaves_its_out_untouched(nested, capsys):
-    (nested / "out").mkdir()
-    (nested / "out" / "marker.txt").write_text("keep")
-    assert call(["pkg"]) == 0
-    assert [p.name for p in (nested / "out").iterdir()] == ["marker.txt"]
-    assert not (nested / "cache").exists()
-
-
-def test_default_run_ignores_stale_artifacts_in_out(sample, capsys):
-    # stale out/ can't leak in: the build is private and fresh every run
-    (sample / "out").mkdir()
-    (sample / "out" / "stale-marker.txt").write_text("stale")
-    assert call([]) == 2
-    assert (sample / "out" / "stale-marker.txt").read_text() == "stale"
+    default = capsys.readouterr().out
+    assert call(["--clean"]) == 2
+    assert capsys.readouterr().out == default
 
 
 def test_changed_base_on_clean_tree_analyzes_committed_change(repo, capsys):
@@ -458,18 +427,3 @@ def test_changed_base_on_clean_tree_analyzes_committed_change(repo, capsys):
 def test_changed_base_unknown_rev_exits_three(repo, capsys):
     assert call(["--changed", "--base", "nope"]) == 3
     assert "--base nope" in capsys.readouterr().err
-
-
-def test_failing_fuzz_test_leaves_no_failure_records_in_cache(sample, capsys):
-    # forge persists fuzz counterexamples and the failed-test list under cache/ by default
-    (sample / "test" / "Fz.t.sol").write_text(
-        "// SPDX-License-Identifier: MIT\n"
-        "pragma solidity ^0.8.20;\n"
-        "contract FzTest {\n"
-        "    function testFuzz_x(uint256 a) public pure { require(a < 10, \"boom\"); }\n"
-        "}\n"
-    )
-    assert call([]) == 3
-    assert "forge coverage failed" in capsys.readouterr().err
-    assert not (sample / "cache").exists()
-    assert not (sample / "out").exists()
