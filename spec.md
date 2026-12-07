@@ -39,14 +39,18 @@ CLI-configurable threshold, branch coverage implementation in phase 1 (see §17)
 ## 4. CLI
 
 ```
-crap4sol [--coverage line|branch]
-crap4sol [--coverage line|branch] --changed
-crap4sol [--coverage line|branch] <path...>
+crap4sol [--coverage line|branch] [--clean]
+crap4sol [--coverage line|branch] [--clean] --changed [--base <rev>]
+crap4sol [--coverage line|branch] [--clean] <path...>
 crap4sol --help
 ```
 
 - No args: analyze all `.sol` files under `src/`.
 - `--changed`: analyze changed `.sol` files under `src/`.
+- `--base <rev>`: with `--changed`, also files changed in `<rev>...HEAD` (§5). Without
+  `--changed`, or a `<rev>` that is empty or starts with `-`: usage error, exit `1`.
+- `--clean`: run `forge clean` and `forge build` before `forge coverage` (§7). Default: only
+  `forge coverage`.
 - `<path...>`: a file is analyzed directly; a directory expands to `.sol` files under its `src/` subtree.
 - `--coverage line|branch`: coverage measure. Default `line`.
   - Phase 1: `branch` prints `Branch coverage not implemented yet.` to stderr and exits `1`.
@@ -58,6 +62,9 @@ crap4sol --help
 - Default: all `.sol` files under `<project-root>/src/**`.
 - `--changed`: `git status --porcelain`; take modified, added, untracked `.sol` files under
   `<project-root>/src/`; sort by path.
+- `--changed --base <rev>`: additionally `git diff --name-only --no-renames --diff-filter=AM
+  <rev>...HEAD`; union, dedupe, same `src/` rule and exclusions. `<rev>` not a commit, or no
+  merge base → exit `3`.
 - Explicit paths: files used directly; directories expand to `.sol` under `<dir>/src/**`.
   Dedupe, sort by path.
 - Always excluded: anything under `lib/`, `test/`, `script/`, `node_modules/`; files matching
@@ -74,11 +81,15 @@ crap4sol --help
 ## 7. Coverage pipeline (per module)
 
 1. Delete stale `<module>/lcov.info`.
-2. In module root run: `forge coverage --report lcov --report-file <module>/lcov.info`.
-3. Parse LCOV.
-4. Analyze the module's selected files.
+2. With `--clean` only: in module root run `forge clean`, then `forge build` (for tests that
+   read artifacts from `out/`, e.g. OZ's validating `Upgrades`).
+3. In module root run `forge coverage --report lcov --report-file <module>/lcov.info`; it
+   compiles on its own.
+4. Parse LCOV.
+5. Analyze the module's selected files (Slither).
 
-- `forge coverage` non-zero exit (incl. failing tests) → fail fast (exit `3`).
+- `forge clean`/`forge build`/`forge coverage` non-zero exit (incl. failing tests) → fail fast
+  (exit `3`), naming the step.
 - `lcov.info` missing or empty after a successful run → warning to stderr, all of that module's
   callables get Coverage N/A. Not fatal by itself.
 

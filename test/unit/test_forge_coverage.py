@@ -302,8 +302,8 @@ def test_runner_oserror_message_names_forge_and_module(module):
 
     with pytest.raises(AnalysisError) as ei:
         run_coverage(module, runner=missing)
-    # issue #5: an always-raising runner fails at the first step, forge clean
-    assert "forge clean" in str(ei.value)
+    # issue #8: without clean, coverage is the only step
+    assert "forge coverage" in str(ei.value)
     assert str(module) in str(ei.value)
 
 
@@ -376,7 +376,7 @@ def _report_file(module):
 
 def test_runs_clean_then_build_then_coverage(module):
     fake = FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))
-    run_coverage(module, runner=fake)
+    run_coverage(module, runner=fake, clean=True)
     assert [argv for argv, _ in fake.calls] == [
         ["forge", "clean"],
         ["forge", "build"],
@@ -386,7 +386,7 @@ def test_runs_clean_then_build_then_coverage(module):
 
 def test_clean_build_coverage_all_run_in_module_root(module):
     fake = FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))
-    run_coverage(module, runner=fake)
+    run_coverage(module, runner=fake, clean=True)
     assert len(fake.calls) == 3
     assert all(cwd.resolve() == module.resolve() for _, cwd in fake.calls)
 
@@ -394,7 +394,7 @@ def test_clean_build_coverage_all_run_in_module_root(module):
 def test_clean_and_build_run_in_absolute_module_root_when_relative(tmp_path, module, monkeypatch):
     monkeypatch.chdir(tmp_path)
     fake = FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))
-    run_coverage(Path("mod"), runner=fake)
+    run_coverage(Path("mod"), runner=fake, clean=True)
     assert [cwd for _, cwd in fake.calls[:2]] == [module.absolute()] * 2
 
 
@@ -406,20 +406,20 @@ def test_stale_lcov_deleted_before_clean(module):
         seen.append((argv[1], (module / "lcov.info").exists()))
         return FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))(argv, cwd)
 
-    run_coverage(module, runner=runner)
+    run_coverage(module, runner=runner, clean=True)
     assert seen[0] == ("clean", False)
 
 
 def test_clean_failure_raises_analysis_error(module):
     fake = FakeRunner(returncode=1, fail_step="clean")
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
 
 
 def test_clean_failure_error_names_forge_clean(module):
     fake = FakeRunner(returncode=1, fail_step="clean", stderr="clean boom")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert "forge clean failed" in str(ei.value)
 
 
@@ -432,7 +432,7 @@ def test_clean_failure_error_names_module_exit_code_and_output(module):
         lcov_text=LCOV.format(sf="src/A.sol"),
     )
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     msg = str(ei.value)
     assert str(module) in msg
     assert "exit 7" in msg
@@ -443,20 +443,20 @@ def test_clean_failure_error_names_module_exit_code_and_output(module):
 def test_clean_failure_skips_build_and_coverage(module):
     fake = FakeRunner(returncode=1, fail_step="clean", lcov_text=LCOV.format(sf="src/A.sol"))
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert [argv for argv, _ in fake.calls] == [["forge", "clean"]]
 
 
 def test_build_failure_raises_analysis_error(module):
     fake = FakeRunner(returncode=1, fail_step="build")
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
 
 
 def test_build_failure_error_names_forge_build(module):
     fake = FakeRunner(returncode=1, fail_step="build", stderr="Compiler run failed")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     msg = str(ei.value)
     assert "forge build failed" in msg
     assert "forge coverage" not in msg
@@ -471,7 +471,7 @@ def test_build_failure_error_names_module_exit_code_and_output(module):
         lcov_text=LCOV.format(sf="src/A.sol"),
     )
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     msg = str(ei.value)
     assert str(module) in msg
     assert "exit 2" in msg
@@ -482,7 +482,7 @@ def test_build_failure_error_names_module_exit_code_and_output(module):
 def test_build_failure_skips_coverage(module):
     fake = FakeRunner(returncode=1, fail_step="build", lcov_text=LCOV.format(sf="src/A.sol"))
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert [argv for argv, _ in fake.calls] == [["forge", "clean"], ["forge", "build"]]
 
 
@@ -490,14 +490,14 @@ def test_build_failure_does_not_use_stale_lcov(module):
     (module / "lcov.info").write_text(LCOV.format(sf="src/Stale.sol"))
     fake = FakeRunner(returncode=1, fail_step="build")
     with pytest.raises(AnalysisError):
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert not (module / "lcov.info").exists()
 
 
 def test_build_bytes_output_decoded_in_error(module):
     fake = FakeRunner(returncode=1, fail_step="build", stderr=b"\xff build boom")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=fake)
+        run_coverage(module, runner=fake, clean=True)
     assert "build boom" in str(ei.value)
     assert "b'" not in str(ei.value)
 
@@ -514,7 +514,7 @@ def test_clean_oserror_raises_analysis_error_naming_forge_clean(module):
         raise FileNotFoundError(2, "No such file or directory", "forge")
 
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=missing)
+        run_coverage(module, runner=missing, clean=True)
     assert "forge clean" in str(ei.value)
     assert str(module) in str(ei.value)
 
@@ -529,7 +529,7 @@ def test_build_oserror_raises_analysis_error_naming_forge_build(module):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module, runner=runner)
+        run_coverage(module, runner=runner, clean=True)
     assert "forge build" in str(ei.value)
     assert calls == ["clean", "build"]
 
@@ -555,7 +555,7 @@ def test_default_runner_runs_clean_build_coverage_in_order(module, tmp_path, mon
     log = tmp_path / "forge.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FORGE_LOG", str(log))
-    report = run_coverage(module)
+    report = run_coverage(module, clean=True)
     assert log.read_text().split() == ["clean", "build", "coverage"]
     assert report == {"src/A.sol": FileCoverage(lines={3: 1})}
 
@@ -574,7 +574,7 @@ def test_default_runner_build_failure_names_forge_build(module, tmp_path, monkey
     forge.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     with pytest.raises(AnalysisError) as ei:
-        run_coverage(module)
+        run_coverage(module, clean=True)
     assert "forge build failed" in str(ei.value)
     assert "Compiler run failed: stub" in str(ei.value)
 
@@ -582,7 +582,7 @@ def test_default_runner_build_failure_names_forge_build(module, tmp_path, monkey
 # --- issue #5 review follow-ups ---------------------------------------------------------
 
 
-def test_coverage_oserror_after_clean_build_names_forge_coverage(module):
+def test_coverage_oserror_names_forge_coverage(module):
     calls = []
 
     def runner(argv, cwd):
@@ -593,6 +593,31 @@ def test_coverage_oserror_after_clean_build_names_forge_coverage(module):
 
     with pytest.raises(AnalysisError) as ei:
         run_coverage(module, runner=runner)
-    assert calls == ["clean", "build", "coverage"]
+    assert calls == ["coverage"]
     assert "forge coverage" in str(ei.value)
     assert str(module) in str(ei.value)
+
+
+# --- issue #8: no forge clean / forge build by default -----------------------
+
+
+def test_default_runs_only_forge_coverage(module):
+    # forge coverage compiles on its own; build is only for tests reading out/ (OZ Upgrades)
+    fake = FakeRunner(lcov_text=LCOV.format(sf="src/A.sol"))
+    run_coverage(module, runner=fake)
+    assert [argv for argv, _ in fake.calls] == [
+        ["forge", "coverage", "--report", "lcov", "--report-file", _report_file(module)],
+    ]
+
+
+def test_default_runner_runs_neither_clean_nor_build(module, tmp_path, monkeypatch):
+    bin_dir = tmp_path / "recbin"
+    bin_dir.mkdir()
+    forge = bin_dir / "forge"
+    forge.write_text(RECORDING_STUB_FORGE)
+    forge.chmod(0o755)
+    log = tmp_path / "forge.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FORGE_LOG", str(log))
+    run_coverage(module)
+    assert log.read_text().split() == ["coverage"]

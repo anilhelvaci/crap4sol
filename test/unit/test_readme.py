@@ -26,7 +26,13 @@ def test_readme_has_usage_section(text):
 
 @pytest.mark.parametrize(
     "form",
-    ["crap4sol --changed", "crap4sol --coverage", "crap4sol --help"],
+    [
+        "crap4sol --changed",
+        "crap4sol --changed --base",
+        "crap4sol --clean",
+        "crap4sol --coverage",
+        "crap4sol --help",
+    ],
 )
 def test_readme_shows_cli_forms(text, form):
     assert form in text
@@ -73,7 +79,7 @@ def test_readme_mentions_via_ir(text):
 
 
 def test_readme_notes_forge_clean_build_coverage_per_module(text):
-    # issue #5: users must know crap4sol wipes out/ and cache/ before coverage
+    # issue #5, #8: --clean wipes out/ and cache/ and builds before coverage
     assert "forge clean && forge build && forge coverage" in text
 
 
@@ -108,3 +114,46 @@ def test_readme_install_mentions_git_pull_upgrade(text):
 
 def test_readme_install_mentions_uninstall_script(text):
     assert "./uninstall.sh" in _section(text, "## Install")
+
+
+# --- issue #8: --base, no forge clean / build by default, --clean ---------------------------------------
+
+
+def test_readme_documents_base_three_dot_diff(text):
+    section = _section(text, "## Usage")
+    assert "--base <rev>" in section
+    assert "<rev>...HEAD" in section
+
+
+def test_readme_documents_shallow_clone_caveat(text):
+    assert "fetch-depth" in _section(text, "## Usage")
+
+
+def test_readme_says_no_forge_clean_or_build_by_default(text):
+    section = _section(text, "## Usage")
+    assert "There is no `forge clean` and no\n  `forge build`" in section
+
+
+def test_readme_says_forge_clean_only_with_clean_flag(text):
+    section = _section(text, "## Usage")
+    line = next(l for l in section.splitlines() if "forge clean && forge build" in l)
+    assert line.startswith("- `--clean`")
+
+
+def test_readme_exit_one_mentions_base_without_changed(text):
+    rows = [l for l in _section(text, "## Exit codes").splitlines() if l.startswith("| 1 ")]
+    assert "--base" in rows[0]
+
+
+def test_readme_exit_three_mentions_bad_base(text):
+    rows = [l for l in _section(text, "## Exit codes").splitlines() if l.startswith("| 3 ")]
+    assert "--base" in rows[0]
+
+
+def test_readme_documents_oz_upgrades_assumption(text):
+    # issue #8 follow-up: validating Upgrades.* reads out/ directly; UnsafeUpgrades or --clean
+    section = _section(text, "## Usage")
+    assert "UnsafeUpgrades" in section
+    line = next(l for l in section.splitlines() if "OpenZeppelin upgrades plugin" in l)
+    assert line.startswith("- ")
+    assert "--clean" in section.split("OpenZeppelin upgrades plugin", 1)[1].split("\n- ", 1)[0]

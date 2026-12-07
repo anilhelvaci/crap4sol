@@ -119,12 +119,30 @@ def _git(project_root: Path, *args: str) -> str:
     return os.fsdecode(proc.stdout)
 
 
-def select_changed(project_root: Path) -> list[Path]:
+def _changed_since(project_root: Path, base: str) -> list[str]:
+    """Top-level-relative paths added or modified in `<base>...HEAD` (renames count as added)."""
+    try:
+        _git(project_root, "rev-parse", "--verify", "--quiet", "--end-of-options",
+             f"{base}^{{commit}}")
+    except AnalysisError as exc:
+        raise AnalysisError(f"--base {base}: not a commit ({exc})") from exc
+    out = _git(
+        project_root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM",
+        "--end-of-options", f"{base}...HEAD",
+    )
+    return [p for p in out.split("\0") if p]
+
+
+def select_changed(project_root: Path, base: str | None = None) -> list[Path]:
     """Changed (modified/added/untracked) `.sol` files under `<project_root>/src/` per
-    `git status --porcelain`, minus exclusions; absolute, deduped, sorted."""
+    `git status --porcelain`, plus, with base, those added or modified in `<base>...HEAD`;
+    minus exclusions; absolute, deduped, sorted."""
     root = project_root.resolve()
     top = Path(_git(root, "rev-parse", "--show-toplevel").removesuffix("\n")).resolve()
     status = _git(root, "-c", "core.quotePath=true", "status", "--porcelain", "-uall")
+    rels = parse_porcelain(status)
+    if base is not None:
+        rels += _changed_since(root, base)
     src = root / "src"
-    files = [(top / rel).resolve() for rel in parse_porcelain(status)]
+    files = [(top / rel).resolve() for rel in rels]
     return _finalize(root, [f for f in files if f.is_relative_to(src) and f.is_file()])
