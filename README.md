@@ -112,8 +112,9 @@ The threshold is fixed at `8.0` and is not configurable.
 
 ## Limitations
 
-- **Cyclomatic complexity** is Slither's CFG-based `E − N + 2`, clamped to ≥ 1. It counts
-  `if/else`, loops, ternaries, `try/catch` clauses and early `return`/`break`/`continue`. It does
+- **Cyclomatic complexity** is 1 plus the extra ways out of each branch in Slither's
+  control-flow graph. It counts `if/else`, loops, ternaries and `try/catch` clauses, also when a
+  path leaves early (`return`, `break`, `continue`, or `revert` inside an `if`). It does
   **not** count short-circuit `&&` / `||`, `require` / `assert` / `revert` conditions, or modifier
   invocations at call sites. So a function guarded only by `require` scores CC 1.
 - **via-IR**: `forge coverage` compiles without the optimizer and without via-IR. A project that

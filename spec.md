@@ -112,7 +112,9 @@ crap4sol --help
 
 ### 8.1 Cyclomatic complexity
 
-- CC = Slither `compute_cyclomatic_complexity(callable)` over its CFG (`E − N + 2`), clamped `≥ 1`.
+- CC = `1 + Σ (successors − 1)` over the branching nodes of Slither's CFG; always `≥ 1`. Slither's own
+  `compute_cyclomatic_complexity` (`E − N + 2`) isn't used: it assumes a single exit, so each early
+  `return` cancels the branch leading to it.
 - Counted (via CFG): `if/else`, `for`, `while`, `do-while`, ternary, `try/catch` clauses, early
   `return`/`break`/`continue` paths.
 - Known limitation (not counted): short-circuit `&&`/`||`, `require`/`assert`/`revert` conditions,
