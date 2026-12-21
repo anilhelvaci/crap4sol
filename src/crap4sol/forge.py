@@ -38,10 +38,11 @@ def _run_step(argv: Sequence[str], root: Path, runner: Runner) -> None:
 
 
 def run_coverage(
-    module_root: Path, runner: Runner | None = None
+    module_root: Path, runner: Runner | None = None, *, clean: bool = False
 ) -> dict[str, FileCoverage] | None:
-    """Run `forge clean`, `forge build`, then `forge coverage` in module_root and
-    return the LCOV report keyed by module-relative SF; None (with a stderr warning) if no report was produced."""
+    """Run `forge coverage` in module_root (with clean: `forge clean` and `forge build`
+    first) and return the LCOV report keyed by module-relative SF; None (with a stderr
+    warning) if no report was produced."""
     # absolute so forge (run with cwd=root) writes the report where we read it
     root = Path(module_root).absolute()
     report_file = root / "lcov.info"
@@ -50,9 +51,12 @@ def run_coverage(
     except OSError as exc:
         raise AnalysisError(f"{report_file}: cannot delete stale LCOV: {exc}") from exc
 
-    # clean first so stale out/ and cache/ artifacts can't leak into the build (issue #5)
+    # forge coverage compiles on its own and needs nothing in out/. Clean + build is only for
+    # tests that read artifacts from out/, e.g. OZ's validating Upgrades (issues #5, #8)
     coverage_argv = ["forge", "coverage", "--report", "lcov", "--report-file", str(report_file)]
-    for argv in (["forge", "clean"], ["forge", "build"], coverage_argv):
+    steps = [["forge", "clean"], ["forge", "build"]] if clean else []
+    steps.append(coverage_argv)
+    for argv in steps:
         _run_step(argv, root, runner or _subprocess_runner)
 
     report = load_lcov(report_file)

@@ -655,3 +655,79 @@ def test_help_with_broken_stdout_exits_three(project, monkeypatch):
     # help text could not be delivered: same rule as the report (stdout not writable -> 3)
     monkeypatch.setattr("sys.stdout", _BrokenStdout())
     assert call(["--help"], **Recorder().kw) == 3
+
+
+# --- issue #8: --base, --clean ---------------------------------
+
+def test_base_without_changed_is_usage_error(project, capsys):
+    rec = Recorder()
+    assert call(["--base", "main"], **rec.kw) == 1
+    err = capsys.readouterr().err
+    assert "usage:" in err.lower()
+    assert "--base requires --changed" in err
+    assert rec.log == []
+
+
+def test_base_without_value_is_usage_error(project):
+    assert call(["--changed", "--base"], **Recorder().kw) == 1
+
+
+@pytest.mark.parametrize("rev", ["", "-x", "--output=/tmp/x"])
+def test_base_empty_or_option_like_is_usage_error(project, capsys, rev):
+    rec = Recorder()
+    assert call(["--changed", f"--base={rev}"], **rec.kw) == 1
+    assert "--base: invalid revision" in capsys.readouterr().err
+    assert rec.log == []
+
+
+def test_changed_base_with_paths_is_usage_error(project):
+    assert call(["--changed", "--base", "main", "src/A.sol"], **Recorder().kw) == 1
+
+
+def test_changed_base_passes_rev_to_selection(project, monkeypatch):
+    seen = []
+
+    def fake_select(root, base=None):
+        seen.append((root, base))
+        return [project / "src" / "A.sol"]
+
+    monkeypatch.setattr("crap4sol.selection.select_changed", fake_select)
+    rec = Recorder()
+    assert call(["--changed", "--base", "origin/main"], **rec.kw) == 0
+    assert seen == [(project, "origin/main")]
+    assert ("coverage", project) in rec.log
+
+
+def test_changed_without_base_passes_none(project, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "crap4sol.selection.select_changed", lambda root, base=None: seen.append(base) or []
+    )
+    assert call(["--changed"], **Recorder().kw) == 0
+    assert seen == [None]
+
+
+def test_bad_base_rev_exits_three(project, capsys):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    assert call(["--changed", "--base", "no-such-rev"], **Recorder().kw) == 3
+    err = capsys.readouterr().err
+    assert "--base no-such-rev" in err
+
+
+def test_default_coverage_adapter_gets_clean_flag(project, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "crap4sol.forge.run_coverage", lambda root, *, clean=False: seen.append(clean)
+    )
+    rec = Recorder()
+    call([], collect_callables=rec.collect_callables)
+    call(["--clean"], collect_callables=rec.collect_callables)
+    assert seen == [False, True]
+
+
+def test_help_documents_base_and_clean(project, capsys):
+    call(["--help"])
+    out = capsys.readouterr().out
+    assert "--base" in out and "--clean" in out

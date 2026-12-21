@@ -312,3 +312,72 @@ def test_library_member_is_function_under_library_name(multi_callables):
 def test_contract_seen_by_two_units_one_row(multi_callables):
     # Bits is compiled into both units; its member must not be reported twice
     assert [c.signature for c in multi_callables].count("low(uint256)") == 1
+
+
+# --- complexity counts every branch, wherever its paths exit (spec §8.1) ----------------
+
+SHAPES = {
+    # signature: (body, expected CC)
+    "straight()": ("function straight() external { x = 1; }", 1),
+    "earlyReturns(uint256)": (
+        "function earlyReturns(uint256 a) external pure returns (uint256) {"
+        " if (a == 1) return 1; if (a == 2) return 2; if (a == 3) return 3; return 0; }",
+        4,
+    ),
+    "bothReturn(uint256)": (
+        "function bothReturn(uint256 a) external pure returns (uint256) {"
+        " if (a == 1) { return 1; } else { return 2; } }",
+        2,
+    ),
+    "returnInLoop(uint256)": (
+        "function returnInLoop(uint256 a) external returns (uint256) {"
+        " while (x < a) { if (x == 3) return 3; x++; } return 0; }",
+        3,
+    ),
+    "returnedTernary(uint256)": (
+        "function returnedTernary(uint256 a) external pure returns (uint256) {"
+        " return a == 1 ? 1 : 2; }",
+        2,
+    ),
+    "tryCatch(I)": (
+        "function tryCatch(I i) external { try i.f() returns (uint256 v) { x = v; }"
+        " catch Error(string memory) { x = 1; } catch { x = 2; } }",
+        3,
+    ),
+    "earlyModifier(uint256)": ("modifier earlyModifier(uint256 a) { if (a == 1) return; _; }", 2),
+    # these were already right: pin them
+    "revertGuards(uint256)": (
+        "function revertGuards(uint256 a) external pure {"
+        " if (a == 1) revert E(); if (a == 2) revert E(); }",
+        3,
+    ),
+    "loopBreakContinue(uint256)": (
+        "function loopBreakContinue(uint256 a) external { for (uint256 i; i < a; i++) {"
+        " if (i == 3) break; if (i == 1) continue; x++; } }",
+        4,
+    ),
+    "endlessLoop()": ("function endlessLoop() external { for (;;) { x++; } }", 1),
+    "requires(uint256)": (
+        "function requires(uint256 a) external pure { require(a > 1); require(a > 2 && a < 9); }",
+        1,
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def shapes(tmp_path_factory):
+    root = tmp_path_factory.mktemp("shapes")
+    (root / "foundry.toml").write_text("[profile.default]\n")
+    (root / "src").mkdir()
+    body = "\n".join(code for code, _ in SHAPES.values())
+    (root / "src" / "Shapes.sol").write_text(
+        "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n"
+        "interface I { function f() external returns (uint256); }\n"
+        f"contract Shapes {{\nerror E();\nuint256 x;\n{body}\n}}\n"
+    )
+    return {c.signature: c.cc for c in collect_callables(root, src(root, "Shapes.sol"))}
+
+
+@pytest.mark.parametrize("signature", SHAPES)
+def test_complexity_of_control_flow_shape(shapes, signature):
+    assert shapes[signature] == SHAPES[signature][1]
