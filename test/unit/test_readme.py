@@ -4,12 +4,18 @@ from pathlib import Path
 
 import pytest
 
-README = Path(__file__).resolve().parents[2] / "README.md"
+REPO = Path(__file__).resolve().parents[2]
+README = REPO / "plugins" / "crap4sol" / "README.md"
 
 
 @pytest.fixture(scope="module")
 def text():
     return README.read_text(encoding="utf-8") if README.is_file() else ""
+
+
+@pytest.fixture(scope="module")
+def root_text():
+    return (REPO / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_exists():
@@ -95,25 +101,25 @@ def test_readme_says_forge_clean_clears_build_cache(text):
 # --- issue #6: clone + install.sh is the primary install path ---------------------------
 
 
-def test_readme_install_shows_clone_and_install_script(text):
-    section = _section(text, "## Install")
+def test_readme_install_shows_clone_and_install_script(root_text):
+    section = _section(root_text, "## Install")
     assert "git clone" in section
     assert "./install.sh" in section
 
 
-def test_readme_install_script_comes_before_uv_tool_install(text):
+def test_readme_install_script_comes_before_uv_tool_install(root_text):
     # install.sh is primary; `uv tool install .` kept as the alternative
-    section = _section(text, "## Install")
+    section = _section(root_text, "## Install")
     assert "uv tool install ." in section
     assert section.index("./install.sh") < section.index("uv tool install .")
 
 
-def test_readme_install_mentions_git_pull_upgrade(text):
-    assert "git pull" in _section(text, "## Install")
+def test_readme_install_mentions_git_pull_upgrade(root_text):
+    assert "git pull" in _section(root_text, "## Install")
 
 
-def test_readme_install_mentions_uninstall_script(text):
-    assert "./uninstall.sh" in _section(text, "## Install")
+def test_readme_install_mentions_uninstall_script(root_text):
+    assert "./uninstall.sh" in _section(root_text, "## Install")
 
 
 # --- issue #8: --base, no forge clean / build by default, --clean ---------------------------------------
@@ -157,3 +163,13 @@ def test_readme_documents_oz_upgrades_assumption(text):
     line = next(l for l in section.splitlines() if "OpenZeppelin upgrades plugin" in l)
     assert line.startswith("- ")
     assert "--clean" in section.split("OpenZeppelin upgrades plugin", 1)[1].split("\n- ", 1)[0]
+
+
+@pytest.mark.parametrize("plugin", sorted(p.name for p in (REPO / "plugins").iterdir() if p.is_dir()))
+def test_every_plugin_is_wired_up(root_text, plugin):
+    """Listed and linked in the root README, with its own README and a launcher."""
+    assert f"[{plugin}](plugins/{plugin}/README.md)" in root_text
+    assert (REPO / "plugins" / plugin / "README.md").is_file()
+    launcher = REPO / "bin" / plugin
+    assert launcher.read_bytes() == (REPO / "bin" / "crap4sol").read_bytes()
+    assert launcher.stat().st_mode & 0o111

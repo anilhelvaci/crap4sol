@@ -4,12 +4,12 @@ import re
 
 import pytest
 
-from crap4sol.errors import AnalysisError
+from gatekit.errors import AnalysisError
 from crap4sol.lcov import (
     FileCoverage,
     load_lcov,
     normalize_report,
-    normalize_sf,
+    module_relative,
     parse_lcov,
 )
 
@@ -85,19 +85,19 @@ def test_load_lcov_reads_and_parses_existing_file(tmp_path):
 
 
 def test_normalize_absolute_sf_to_module_relative(tmp_path):
-    assert normalize_sf(str(tmp_path / "src" / "Vault.sol"), tmp_path) == "src/Vault.sol"
+    assert module_relative(str(tmp_path / "src" / "Vault.sol"), tmp_path) == "src/Vault.sol"
 
 
 def test_normalize_keeps_relative_sf(tmp_path):
-    assert normalize_sf("src/Vault.sol", tmp_path) == "src/Vault.sol"
+    assert module_relative("src/Vault.sol", tmp_path) == "src/Vault.sol"
 
 
 def test_normalize_strips_leading_dot_slash(tmp_path):
-    assert normalize_sf("./src/Vault.sol", tmp_path) == "src/Vault.sol"
+    assert module_relative("./src/Vault.sol", tmp_path) == "src/Vault.sol"
 
 
 def test_normalize_absolute_and_relative_forms_are_equal(tmp_path):
-    assert normalize_sf(str(tmp_path / "src/Vault.sol"), tmp_path) == normalize_sf(
+    assert module_relative(str(tmp_path / "src/Vault.sol"), tmp_path) == module_relative(
         "src/Vault.sol", tmp_path
     )
 
@@ -145,11 +145,11 @@ def test_load_lcov_whitespace_only_file_is_none(tmp_path):
 
 def test_normalize_collapses_dotdot_in_absolute_sf(tmp_path):
     sf = str(tmp_path / "lib" / ".." / "src" / "A.sol")
-    assert normalize_sf(sf, tmp_path) == "src/A.sol"
+    assert module_relative(sf, tmp_path) == "src/A.sol"
 
 
 def test_normalize_collapses_dotdot_in_relative_sf(tmp_path):
-    assert normalize_sf("lib/../src/A.sol", tmp_path) == "src/A.sol"
+    assert module_relative("lib/../src/A.sol", tmp_path) == "src/A.sol"
 
 
 # --- review follow-ups on 53f68b2 ---

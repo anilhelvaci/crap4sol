@@ -1,6 +1,6 @@
 """T2.1-T2.3: default selection, exclusions, explicit paths (spec §4, §5).
 
-Contract (crap4sol.selection):
+Contract (gatekit.selection):
   select_default(project_root: Path) -> list[Path]
   select_paths(project_root: Path, paths: list[str]) -> list[Path]
 Both return absolute, resolved file paths, deduplicated and sorted.
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from crap4sol.selection import select_default, select_paths
+from gatekit.selection import select_default, select_paths
 
 
 @pytest.fixture

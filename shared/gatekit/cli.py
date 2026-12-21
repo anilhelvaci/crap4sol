@@ -1,29 +1,36 @@
-"""Command-line entry point (spec §4-§14)."""
+"""The command flow every plugin runs (spec §4, §5, §13): parse, select files, analyze per
+module, print the report, exit 0-3."""
 
 import argparse
 import os
 import sys
 from collections.abc import Callable as Fn
-from functools import partial
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
-from crap4sol import forge, report, selection
-from crap4sol.coverage import attribute
-from crap4sol.errors import (
+from gatekit import selection
+from gatekit.errors import (
     EXIT_ANALYSIS_FAILURE,
     EXIT_SUCCESS,
+    EXIT_THRESHOLD_EXCEEDED,
     EXIT_USAGE,
     AnalysisError,
 )
-from crap4sol.lcov import FileCoverage
-from crap4sol.metrics import Callable, Metric
-from crap4sol.modules import group_by_module
+from gatekit.model import Callable
+from gatekit.modules import group_by_module
 
-BRANCH_MSG = "Branch coverage not implemented yet."
 EMPTY_MSG = "No Solidity files to analyze."
 
-CoverageFn = Fn[[Path], dict[str, FileCoverage] | None]
+
+@dataclass(frozen=True)
+class Report:
+    text: str  # goes to stdout
+    breach: str | None = None  # why the check fails (stderr, exit 2); None = it passes
+
+
+Modules = dict[Path, list[Path]]  # module root -> its selected files
+AnalyzeFn = Fn[[argparse.Namespace, Modules], Report]
 CollectFn = Fn[[Path, list[Path]], list[Callable]]
 
 
@@ -43,19 +50,26 @@ class _Parser(argparse.ArgumentParser):
             super().print_help(file)
 
 
-def _parser() -> _Parser:
-    p = _Parser(prog="crap4sol", description="CRAP quality gate for Foundry Solidity projects.")
-    p.add_argument("--coverage", choices=("line", "branch"), default="line",
-                   help="coverage measure (default: line)")
+def make_parser(prog: str, description: str) -> argparse.ArgumentParser:
+    """A parser with the file selection arguments every plugin takes; add the plugin's own."""
+    p = _Parser(prog=prog, description=description)
     p.add_argument("--changed", action="store_true",
                    help="analyze changed .sol files under src/ (git status)")
     p.add_argument("--base", metavar="REV",
                    help="with --changed, also files added/modified in REV...HEAD")
-    p.add_argument("--clean", action="store_true",
-                   help="run forge clean and forge build before forge coverage (wipes out/ and cache/)")
     p.add_argument("paths", nargs="*", metavar="path",
                    help="file to analyze, or directory whose src/ is scanned")
     return p
+
+
+def _selection_error(args: argparse.Namespace) -> str | None:
+    if args.changed and args.paths:
+        return "--changed takes no paths"
+    if args.base is not None and not args.changed:
+        return "--base requires --changed"
+    if args.base is not None and (not args.base or args.base.startswith("-")):
+        return f"--base: invalid revision: {args.base!r}"
+    return None
 
 
 def _select(root: Path, args: argparse.Namespace) -> list[Path]:
@@ -66,26 +80,12 @@ def _select(root: Path, args: argparse.Namespace) -> list[Path]:
     return selection.select_default(root)
 
 
-def _default_collect(module_root: Path, files: list[Path]) -> list[Callable]:
+def collect_with_slither(module_root: Path, files: list[Path]) -> list[Callable]:
     # Imported lazily: Slither calls sys.stdout.isatty() at import, which crashes when
-    # stdout is closed (`crap4sol >&-`); inside the analysis try that is an exit 3.
-    from crap4sol.callables import collect_callables
+    # stdout is closed (`crap4sol >&-`); inside run()'s analysis try that is an exit 3.
+    from gatekit.callables import collect_callables
 
     return collect_callables(module_root, files)
-
-
-def _analyze(
-    root: Path,
-    files: list[Path],
-    run_coverage: CoverageFn,
-    collect_callables: CollectFn,
-) -> list[Metric]:
-    """Per module: coverage, then callables; fail fast on the first error (spec §6, §7)."""
-    metrics: list[Metric] = []
-    for module, module_files in group_by_module(files, root).items():
-        lcov = run_coverage(module)
-        metrics.extend(attribute(c, lcov) for c in collect_callables(module, module_files))
-    return metrics
 
 
 def _silence(stream) -> None:
@@ -137,64 +137,54 @@ def _err(message: str) -> None:
     _Stderr().write(f"{message}\n")
 
 
-def main(
-    argv: list[str] | None = None,
-    *,
-    run_coverage: CoverageFn | None = None,
-    collect_callables: CollectFn | None = None,
+def run(
+    parser: argparse.ArgumentParser,
+    argv: list[str] | None,
+    analyze: AnalyzeFn,
+    reject: Fn[[argparse.Namespace], str | None] = lambda args: None,
 ) -> int:
-    parser = _parser()
+    """Run a check and return its exit code. analyze is called only if files were selected;
+    reject may refuse the parsed arguments with a message (exit 1)."""
+    prog = parser.prog
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:  # --help (0) or usage error (1)
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
     except _Unwritable as exc:  # --help text not delivered: same rule as the report
-        _err(f"crap4sol: cannot write help: {exc}")
+        _err(f"{prog}: cannot write help: {exc}")
         return EXIT_ANALYSIS_FAILURE
-    usage_error = None
-    if args.changed and args.paths:
-        usage_error = "--changed takes no paths"
-    elif args.base is not None and not args.changed:
-        usage_error = "--base requires --changed"
-    elif args.base is not None and (not args.base or args.base.startswith("-")):
-        usage_error = f"--base: invalid revision: {args.base!r}"
+    usage_error = _selection_error(args)
     if usage_error:
         _err(parser.format_usage().rstrip("\n"))
-        _err(f"crap4sol: error: {usage_error}")
+        _err(f"{prog}: error: {usage_error}")
         return EXIT_USAGE
-    if args.coverage == "branch":
-        _err(BRANCH_MSG)
+    rejection = reject(args)
+    if rejection:
+        _err(rejection)
         return EXIT_USAGE
 
     if sys.stdout is None:  # report can never be delivered: don't run forge/Slither for it
-        _err("crap4sol: cannot write report: stdout is closed")
+        _err(f"{prog}: cannot write report: stdout is closed")
         return EXIT_ANALYSIS_FAILURE
 
     try:
         root = Path.cwd().resolve()
         files = _select(root, args)
-        metrics: list[Metric] = []
-        if files:
-            metrics = _analyze(
-                root,
-                files,
-                run_coverage or partial(forge.run_coverage, clean=args.clean),
-                collect_callables or _default_collect,
-            )
-            text = report.render(report.sort_metrics(metrics))
-        else:
-            text = EMPTY_MSG + "\n"
+        report = analyze(args, group_by_module(files, root)) if files else Report(EMPTY_MSG + "\n")
     except (AnalysisError, OSError) as exc:
-        _err(f"crap4sol: {exc}")
+        _err(f"{prog}: {exc}")
         return EXIT_ANALYSIS_FAILURE
     except Exception as exc:  # analyzer crash or unresolvable path: never exit 1 (usage)
-        _err(f"crap4sol: unexpected error: {type(exc).__name__}: {exc}")
+        _err(f"{prog}: unexpected error: {type(exc).__name__}: {exc}")
         return EXIT_ANALYSIS_FAILURE
 
     try:
-        _emit(text)
+        _emit(report.text)
     except _Unwritable as exc:  # closed pipe, full disk: the output was not delivered
-        _err(f"crap4sol: cannot write report: {exc}")
+        _err(f"{prog}: cannot write report: {exc}")
         return EXIT_ANALYSIS_FAILURE
 
-    return report.check_threshold(metrics, _Stderr())
+    if report.breach:
+        _err(report.breach)
+        return EXIT_THRESHOLD_EXCEEDED
+    return EXIT_SUCCESS

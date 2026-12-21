@@ -2,7 +2,8 @@
 
 import dataclasses
 
-from crap4sol.metrics import Callable, Kind, Metric
+from crap4sol.metrics import Metric
+from gatekit.model import Callable, Kind
 
 
 def make_callable(**overrides):

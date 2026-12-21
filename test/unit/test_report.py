@@ -1,12 +1,10 @@
 """T1.8-T1.10: report sort (spec §11), render (§11), threshold (§12)."""
 
-import io
-
 import pytest
 
-from crap4sol.errors import EXIT_SUCCESS, EXIT_THRESHOLD_EXCEEDED
-from crap4sol.metrics import Callable, Kind, Metric, crap
-from crap4sol.report import THRESHOLD, check_threshold, max_crap, render, sort_metrics
+from crap4sol.metrics import Metric, crap
+from crap4sol.report import THRESHOLD, breach, max_crap, render, sort_metrics
+from gatekit.model import Callable, Kind
 
 
 def m(contract="Vault", signature="f()", crap=1.0, coverage=1.0, kind=Kind.FUNCTION, cc=1):
@@ -114,30 +112,20 @@ def test_max_crap_of_empty_is_zero():
     assert max_crap([]) == 0.0
 
 
-def test_check_threshold_at_exactly_eight_is_not_exceeded():
-    err = io.StringIO()
-    assert check_threshold([m(crap=8.0)], err) == EXIT_SUCCESS
-    assert err.getvalue() == ""
+def test_breach_at_exactly_eight_is_none():
+    assert breach([m(crap=8.0)]) is None
 
 
-def test_check_threshold_above_eight_returns_exit_2():
-    assert check_threshold([m(crap=8.25)], io.StringIO()) == EXIT_THRESHOLD_EXCEEDED
+def test_breach_above_eight_names_the_worst():
+    assert breach([m(crap=20.0), m(crap=3.0)]) == "CRAP threshold exceeded: 20.0 > 8.0"
 
 
-def test_check_threshold_above_eight_writes_message():
-    err = io.StringIO()
-    check_threshold([m(crap=20.0), m(crap=3.0)], err)
-    assert err.getvalue() == "CRAP threshold exceeded: 20.0 > 8.0\n"
+def test_breach_message_keeps_max_precision():
+    assert breach([m(crap=8.25)]) == "CRAP threshold exceeded: 8.25 > 8.0"
 
 
-def test_check_threshold_message_keeps_max_precision():
-    err = io.StringIO()
-    check_threshold([m(crap=8.25)], err)
-    assert err.getvalue() == "CRAP threshold exceeded: 8.25 > 8.0\n"
-
-
-def test_check_threshold_with_only_na_is_not_exceeded():
-    assert check_threshold([na()], io.StringIO()) == EXIT_SUCCESS
+def test_breach_with_only_na_is_none():
+    assert breach([na()]) is None
 
 
 # --- review follow-ups on be1ffaf ---
@@ -171,10 +159,8 @@ def test_sort_breaks_file_ties_by_start_line():
     assert [x.callable.start_line for x in out] == [5, 30]
 
 
-def test_check_threshold_finds_worst_row_not_in_first_place():
-    err = io.StringIO()
-    code = check_threshold([m(crap=1.0), m(crap=2.0), m(crap=9.5)], err)
-    assert (code, err.getvalue()) == (EXIT_THRESHOLD_EXCEEDED, "CRAP threshold exceeded: 9.5 > 8.0\n")
+def test_breach_finds_worst_row_not_in_first_place():
+    assert breach([m(crap=1.0), m(crap=2.0), m(crap=9.5)]) == "CRAP threshold exceeded: 9.5 > 8.0"
 
 
 def test_render_crap_just_over_threshold_does_not_display_as_threshold():

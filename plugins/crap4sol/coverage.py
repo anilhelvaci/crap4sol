@@ -1,7 +1,8 @@
 """Line coverage attribution to callables (spec §9.1)."""
 
 from crap4sol.lcov import FileCoverage
-from crap4sol.metrics import Callable, Metric, crap
+from crap4sol.metrics import Metric, crap
+from gatekit.model import Callable
 
 
 def line_coverage(file_cov: FileCoverage | None, start: int, end: int) -> float | None:

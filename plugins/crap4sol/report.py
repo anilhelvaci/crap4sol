@@ -1,10 +1,9 @@
 """Report table (spec §11) and CRAP threshold check (spec §12)."""
 
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
-from typing import TextIO
 
-from crap4sol.errors import EXIT_SUCCESS, EXIT_THRESHOLD_EXCEEDED
 from crap4sol.metrics import Metric
+from gatekit import table
 
 THRESHOLD = 8.0
 
@@ -57,19 +56,7 @@ def _cells(m: Metric) -> tuple[str, ...]:
 
 def render(metrics: list[Metric]) -> str:
     """Render metrics as an aligned text table, in the given order."""
-    rows = [_cells(m) for m in metrics]
-    widths = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(_HEADERS)]
-
-    def line(cells) -> str:
-        parts = [
-            cell.rjust(w) if h in _RIGHT_ALIGNED else cell.ljust(w)
-            for cell, w, h in zip(cells, widths, _HEADERS)
-        ]
-        return "  ".join(parts).rstrip() + "\n"
-
-    out = [line(_HEADERS), line("-" * w for w in widths)]
-    out.extend(line(r) for r in rows)
-    return "".join(out)
+    return table.render(_HEADERS, [_cells(m) for m in metrics], _RIGHT_ALIGNED)
 
 
 def max_crap(metrics: list[Metric]) -> float:
@@ -77,10 +64,7 @@ def max_crap(metrics: list[Metric]) -> float:
     return max((m.crap for m in metrics if m.crap is not None), default=0.0)
 
 
-def check_threshold(metrics: list[Metric], err: TextIO) -> int:
-    """EXIT_THRESHOLD_EXCEEDED (with a stderr message) if max CRAP > THRESHOLD."""
+def breach(metrics: list[Metric]) -> str | None:
+    """The message to fail with if max CRAP > THRESHOLD, else None."""
     worst = max_crap(metrics)
-    if worst > THRESHOLD:
-        err.write(f"CRAP threshold exceeded: {worst} > {THRESHOLD}\n")
-        return EXIT_THRESHOLD_EXCEEDED
-    return EXIT_SUCCESS
+    return f"CRAP threshold exceeded: {worst} > {THRESHOLD}" if worst > THRESHOLD else None

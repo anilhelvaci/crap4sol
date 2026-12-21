@@ -1,5 +1,6 @@
 """Module root discovery and grouping (spec §3, §6)."""
 
+import os.path
 from pathlib import Path
 
 MARKER = "foundry.toml"
@@ -25,3 +26,16 @@ def group_by_module(files: list[Path], project_root: Path) -> dict[Path, list[Pa
     for f in files:
         groups.setdefault(module_root(f, project_root), set()).add(f.resolve())
     return {k: sorted(groups[k]) for k in sorted(groups)}
+
+
+def module_relative(path: str, module_root: Path) -> str:
+    """A source path (Slither's, or an LCOV SF) as a module-relative POSIX path; outside: unchanged."""
+    p = Path(os.path.normpath(path))
+    if p.is_absolute():
+        root = Path(module_root)
+        for candidate, base in ((p, root), (p.resolve(), root.resolve())):
+            try:
+                return candidate.relative_to(base).as_posix()
+            except ValueError:
+                pass
+    return p.as_posix()

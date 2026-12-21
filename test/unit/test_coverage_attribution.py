@@ -4,7 +4,8 @@ import pytest
 
 from crap4sol.coverage import attribute, line_coverage
 from crap4sol.lcov import FileCoverage
-from crap4sol.metrics import Callable, Kind, Metric
+from crap4sol.metrics import Metric
+from gatekit.model import Callable, Kind
 
 
 def fc(lines):

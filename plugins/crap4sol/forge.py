@@ -6,8 +6,8 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from crap4sol.errors import AnalysisError
 from crap4sol.lcov import FileCoverage, load_lcov, normalize_report
+from gatekit.errors import AnalysisError
 
 Runner = Callable[[Sequence[str], Path], subprocess.CompletedProcess]
 

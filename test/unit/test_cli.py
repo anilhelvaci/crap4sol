@@ -10,7 +10,7 @@ API under test:
     - run_coverage(module_root: Path) -> dict[str, FileCoverage] | None
         default: crap4sol.forge.run_coverage
     - collect_callables(module_root: Path, files: list[Path]) -> list[Callable]
-        default: crap4sol.callables.collect_callables
+        default: gatekit.callables.collect_callables
     - table (report.render of report.sort_metrics) on stdout; warnings/errors on stderr.
 """
 
@@ -19,9 +19,10 @@ from pathlib import Path
 import pytest
 
 from crap4sol.cli import main
-from crap4sol.errors import AnalysisError
+from gatekit.errors import AnalysisError
 from crap4sol.lcov import FileCoverage
-from crap4sol.metrics import Callable, Kind, Metric, crap
+from crap4sol.metrics import Metric, crap
+from gatekit.model import Callable, Kind
 from crap4sol.report import render, sort_metrics
 
 BRANCH_MSG = "Branch coverage not implemented yet."
@@ -499,7 +500,7 @@ def test_selection_runtime_error_exits_three(project, monkeypatch, capsys):
     def boom(root, paths):
         raise RuntimeError("Symlink loop from 'src/Loop.sol'")
 
-    monkeypatch.setattr("crap4sol.selection.select_paths", boom)
+    monkeypatch.setattr("gatekit.selection.select_paths", boom)
     rec = Recorder()
     assert call(["src/Loop.sol"], **rec.kw) == 3
     out, err = capsys.readouterr()
@@ -691,7 +692,7 @@ def test_changed_base_passes_rev_to_selection(project, monkeypatch):
         seen.append((root, base))
         return [project / "src" / "A.sol"]
 
-    monkeypatch.setattr("crap4sol.selection.select_changed", fake_select)
+    monkeypatch.setattr("gatekit.selection.select_changed", fake_select)
     rec = Recorder()
     assert call(["--changed", "--base", "origin/main"], **rec.kw) == 0
     assert seen == [(project, "origin/main")]
@@ -701,7 +702,7 @@ def test_changed_base_passes_rev_to_selection(project, monkeypatch):
 def test_changed_without_base_passes_none(project, monkeypatch):
     seen = []
     monkeypatch.setattr(
-        "crap4sol.selection.select_changed", lambda root, base=None: seen.append(base) or []
+        "gatekit.selection.select_changed", lambda root, base=None: seen.append(base) or []
     )
     assert call(["--changed"], **Recorder().kw) == 0
     assert seen == [None]

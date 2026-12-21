@@ -7,9 +7,9 @@ from slither import Slither
 from slither.core.declarations import Modifier
 from slither.core.declarations.function import FunctionType
 
-from crap4sol.errors import AnalysisError
-from crap4sol.lcov import normalize_sf
-from crap4sol.metrics import Callable, Kind
+from gatekit.errors import AnalysisError
+from gatekit.model import Callable, Kind
+from gatekit.modules import module_relative
 
 _SYNTHESIZED = (FunctionType.CONSTRUCTOR_VARIABLES, FunctionType.CONSTRUCTOR_CONSTANT_VARIABLES)
 
@@ -66,7 +66,7 @@ def collect_callables(module_root: Path, files: Iterable[Path]) -> list[Callable
         if Path(abspath).resolve() not in selected:
             continue
         # key by the in-module path Slither saw (not the symlink target): same as LCOV SF
-        rel = normalize_sf(abspath, root)
+        rel = module_relative(abspath, root)
         if Path(rel).is_absolute():
             raise AnalysisError(f"{abspath}: source file outside module {root}")
         lines = fn.source_mapping.lines

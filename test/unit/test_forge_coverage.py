@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from crap4sol.errors import AnalysisError
+from gatekit.errors import AnalysisError
 from crap4sol.forge import run_coverage
 from crap4sol.lcov import FileCoverage
 
