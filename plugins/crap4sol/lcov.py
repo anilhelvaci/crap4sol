@@ -1,10 +1,10 @@
 """LCOV parsing (spec §7.3) and SF path normalization (spec §9.1)."""
 
-import os.path
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from crap4sol.errors import AnalysisError
+from gatekit.errors import AnalysisError
+from gatekit.modules import module_relative
 
 
 @dataclass
@@ -70,22 +70,9 @@ def load_lcov(path: Path) -> dict[str, FileCoverage] | None:
         raise AnalysisError(f"{path}: {e}") from e
 
 
-def normalize_sf(sf: str, module_root: Path) -> str:
-    """Normalize an LCOV SF path to a module-relative POSIX path."""
-    p = Path(os.path.normpath(sf))
-    if p.is_absolute():
-        root = Path(module_root)
-        for candidate, base in ((p, root), (p.resolve(), root.resolve())):
-            try:
-                return candidate.relative_to(base).as_posix()
-            except ValueError:
-                pass
-    return p.as_posix()
-
-
 def normalize_report(report: dict[str, FileCoverage], module_root: Path) -> dict[str, FileCoverage]:
     """Re-key a report by module-relative SF; entries that collide are merged (hits summed)."""
     out: dict[str, FileCoverage] = {}
     for sf, fc in report.items():
-        _merge(out.setdefault(normalize_sf(sf, module_root), FileCoverage()), fc)
+        _merge(out.setdefault(module_relative(sf, module_root), FileCoverage()), fc)
     return out

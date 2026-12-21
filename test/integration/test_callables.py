@@ -1,6 +1,6 @@
 """T3.3-T3.6: fixture project, Slither load, callable collection and exclusions (spec §8, §14).
 
-API under test: crap4sol.callables.collect_callables(module_root, files) -> list[Callable]
+API under test: gatekit.callables.collect_callables(module_root, files) -> list[Callable]
   - module_root: Foundry module root (Path); Slither(module_root) is loaded once per call.
   - files: selected .sol files (absolute Paths) under module_root.
   - Callable.file is the module-relative POSIX path (same key space as LCOV SF, spec §9.1).
@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from crap4sol.callables import collect_callables
-from crap4sol.errors import AnalysisError
-from crap4sol.metrics import Kind
+from gatekit.callables import collect_callables
+from gatekit.errors import AnalysisError
+from gatekit.model import Kind
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "foundry-sample"
 

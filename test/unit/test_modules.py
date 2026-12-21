@@ -1,6 +1,6 @@
 """T2.6-T2.7: module root discovery and grouping (spec §3, §6).
 
-Contract (crap4sol.modules):
+Contract (gatekit.modules):
   module_root(file: Path, project_root: Path) -> Path
       Walk up from the file's directory until a directory containing a `foundry.toml` FILE is
       found, never leaving the project root; fallback = project root. Absolute, resolved.
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from crap4sol.modules import group_by_module, module_root
+from gatekit.modules import group_by_module, module_root
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 """T2.4-T2.5: `--changed` selection (spec §5).
 
-Contract (crap4sol.selection):
+Contract (gatekit.selection):
   parse_porcelain(text: str) -> list[str]
       Paths from `git status --porcelain` (v1, non -z) output, in input order: modified (either
       column), added, untracked; renames/copies give the NEW path; deletions dropped. C-quoted
@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from crap4sol.errors import AnalysisError
-from crap4sol.selection import parse_porcelain, select_changed
+from gatekit.errors import AnalysisError
+from gatekit.selection import parse_porcelain, select_changed
 
 # --- T2.4 porcelain parser ------------------------------------------------------
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from crap4sol.errors import AnalysisError
+from gatekit.errors import AnalysisError
 
 EXCLUDED_DIRS = frozenset({"lib", "test", "script", "node_modules"})
 EXCLUDED_SUFFIXES = (".t.sol", ".s.sol")

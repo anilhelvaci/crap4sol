@@ -2,7 +2,7 @@
 
 import pytest
 
-from crap4sol import errors
+from gatekit import errors
 
 
 def test_exit_success_is_0():
