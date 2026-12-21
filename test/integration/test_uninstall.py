@@ -142,3 +142,17 @@ def test_uninstall_relative_invocation_ignores_cdpath(tmp_path, env):
     p = run(["sh", f"{REPO.name}/uninstall.sh", tmp_path / "bin"], REPO.parent, e)
     assert p.returncode == 0, p.stderr
     assert not link.is_symlink()
+
+
+def test_uninstall_removes_every_plugin_and_keeps_what_is_not_ours(tmp_path, env):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "crap4sol").symlink_to(LAUNCHER)
+    (bin_dir / "cc4sol").write_text("keep me\n")
+    p = uninstall(bin_dir, tmp_path, env)
+    assert p.returncode == 1  # refused one, still removed the other
+    assert [x.name for x in bin_dir.iterdir()] == ["cc4sol"]
+    (bin_dir / "cc4sol").unlink()
+    (bin_dir / "cc4sol").symlink_to(REPO / "bin" / "cc4sol")
+    assert uninstall(bin_dir, tmp_path, env).returncode == 0
+    assert list(bin_dir.iterdir()) == []
