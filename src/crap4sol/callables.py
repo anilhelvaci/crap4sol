@@ -6,11 +6,10 @@ from pathlib import Path
 from slither import Slither
 from slither.core.declarations import Modifier
 from slither.core.declarations.function import FunctionType
-from slither.utils.code_complexity import compute_cyclomatic_complexity
 
 from crap4sol.errors import AnalysisError
 from crap4sol.lcov import normalize_sf
-from crap4sol.metrics import Callable, Kind, clamp_cc
+from crap4sol.metrics import Callable, Kind
 
 _SYNTHESIZED = (FunctionType.CONSTRUCTOR_VARIABLES, FunctionType.CONSTRUCTOR_CONSTANT_VARIABLES)
 
@@ -32,6 +31,12 @@ def _kind(fn) -> Kind:
         FunctionType.RECEIVE: Kind.RECEIVE,
         FunctionType.FALLBACK: Kind.FALLBACK,
     }.get(fn.function_type, Kind.FUNCTION)
+
+
+def _complexity(fn) -> int:
+    """1 + the extra ways out of each branching CFG node (spec §8.1). Not Slither's `E - N + 2`:
+    that assumes a single exit, so every early return cancels the branch that led to it."""
+    return 1 + sum(max(0, len(node.sons) - 1) for node in fn.nodes)
 
 
 def _candidates(slither) -> Iterator[tuple[object, str | None]]:
@@ -72,7 +77,7 @@ def collect_callables(module_root: Path, files: Iterable[Path]) -> list[Callable
             file=rel,
             start_line=lines[0],
             end_line=lines[-1],
-            cc=clamp_cc(compute_cyclomatic_complexity(fn)),
+            cc=_complexity(fn),
         )
         # several compilation units can see the same declaration
         out.setdefault((c.file, c.contract, c.signature, c.start_line), c)
