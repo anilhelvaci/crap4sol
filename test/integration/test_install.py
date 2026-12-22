@@ -64,7 +64,7 @@ def install(target, cwd, env):
 # --- committed files -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["bin/crap4sol", "install.sh"])
+@pytest.mark.parametrize("path", ["bin/crap4sol", "bin/cc4sol", "install.sh"])
 def test_script_is_committed_executable(path):
     out = subprocess.run(
         ["git", "ls-files", "-s", path], cwd=REPO, capture_output=True, text=True
@@ -100,6 +100,23 @@ def test_install_defaults_to_home_local_bin(tmp_path, env):
     assert link.resolve() == LAUNCHER.resolve()
 
 
+def test_install_links_every_plugin(tmp_path, env):
+    target = tmp_path / "bin"
+    p = install(target, tmp_path, env[0])
+    assert p.returncode == 0, p.stderr
+    assert (target / "cc4sol").resolve() == REPO / "bin" / "cc4sol"
+    assert "cc4sol --help" in p.stdout
+
+
+def test_install_refusal_links_nothing(tmp_path, env):
+    # cc4sol comes first: crap4sol's refusal must be found before it is linked
+    target = tmp_path / "bin"
+    target.mkdir()
+    (target / "crap4sol").write_text("keep me\n")
+    assert install(target, tmp_path, env[0]).returncode == 1
+    assert [x.name for x in target.iterdir()] == ["crap4sol"]
+
+
 def test_install_works_from_any_cwd(tmp_path, env):
     # repo root comes from the script's location, not the caller's cwd
     elsewhere = tmp_path / "elsewhere"
@@ -115,7 +132,7 @@ def test_install_rerun_is_idempotent(tmp_path, env):
     p = install(target, tmp_path, env[0])
     assert p.returncode == 0, p.stderr
     assert (target / "crap4sol").resolve() == LAUNCHER.resolve()
-    assert sorted(x.name for x in target.iterdir()) == ["crap4sol"]
+    assert sorted(x.name for x in target.iterdir()) == ["cc4sol", "crap4sol"]
 
 
 def test_install_replaces_stale_symlink(tmp_path, env):
@@ -286,6 +303,14 @@ def test_launcher_help_through_symlink_chain(linked, work):
     p = run([linked, "--help"], work)
     assert p.returncode == 0, p.stderr
     assert p.stdout.startswith("usage: crap4sol")
+
+
+def test_launcher_runs_the_plugin_it_is_named_after(tmp_path, work):
+    link = tmp_path / "cc4sol"
+    link.symlink_to(REPO / "bin" / "cc4sol")
+    p = run([link, "--help"], work)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("usage: cc4sol")
 
 
 def test_launcher_stdout_stderr_match_direct_uv_run(linked, work):

@@ -6,6 +6,7 @@ pre-merge gates and agent workflows.
 | Plugin | Fails when |
 |--------|------------|
 | [crap4sol](plugins/crap4sol/README.md) | a function is too complex for how well it's tested (CRAP > 8.0) |
+| [cc4sol](plugins/cc4sol/README.md) | a function's cyclomatic complexity is over 6 (`--max` to change) |
 
 ## Install
 
